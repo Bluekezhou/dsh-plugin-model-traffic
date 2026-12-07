@@ -1,0 +1,17 @@
+{
+  "name": "dsh-plugin-request-repair",
+  "version": "0.3.2",
+  "private": true,
+  "type": "module",
+  "description": "Configure jq request repair rules for a model request body interceptor in the Web UI.",
+  "engines": { "dsh": "0.2.2-rc.5" },
+  "peerDependencies": { "@deepseek-ai/schemastery": "3.19.0" },
+  "exports": {
+    ".": "./host-observed.js",
+    "./client": "./client.js",
+    "./locale/*.json": "./locale/*.json",
+    "./icon": "./icon.svg"
+  },
+  "files": ["host-observed.js", "diagnostics.js", "host-stream.js", "host.js", "index.js", "client.js", "cordis.patch.yml", "locale/*.json", "icon.svg", "README.md"],
+  "dsh": { "bundle": { "patch": "./cordis.patch.yml" }, "client": { "platform": "web", "immediately": true, "inject": ["@deepseek-ai/dsh-client-ui-plugin-manager", "@deepseek-ai/dsh-client-ui-settings"] } }
+}
