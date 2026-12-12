@@ -4,10 +4,10 @@ import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 const artifact = readFileSync(new URL('./client.js',import.meta.url),'utf8');
 const id='dsh-plugin-request-repair';
-function setup(accept=true) {
+function setup(accept=true, fetch) {
   let mount, options, dict, translations, calls=[], ended=false;
   const load = def=>{assert.equal(def.id,id);mount=def.factory(mod=>{assert.equal(mod,'react');return {};});};
-  runInNewContext(artifact,{window:{__ModuleLoader__:{load}},URL});
+  runInNewContext(artifact,{window:{__ModuleLoader__:{load}},URL,fetch});
   const form={getSnapshot:()=>({revision:7,writable:true,status:'ready'}),subscribe:()=>()=>{ended=true;},async mutate(ops,rev){calls.push([JSON.parse(JSON.stringify(ops)),rev]);if(accept instanceof Error) throw accept;return accept;}};
   mount.apply({effect:f=>f(),locale:{register(ns,d){dict=ns;translations=d;return ()=>{};}},slots:{inject:(name,f)=>{assert.equal(name,'plugins.bundle.config');f();},register:(opts,component)=>{options=opts;assert.equal(typeof component,'function');}},configForms:{get:ns=>{assert.equal(ns,id);return form;},describe:()=>({...form,ensure:async()=>{}})}});
   assert.equal(dict,id);assert.equal(options.key,id);assert.equal(options.locale,id);
@@ -48,4 +48,14 @@ test('config page typography follows the native settings fields through the --ds
   // The loading state and the ready form both carry the sheet, so the tokens apply from the first paint.
   assert.match(artifact,/h\('section',\{className:'dsh-rr'\},h\('style',null,css\)/);
   assert.match(artifact,/h\('form',\{className:'dsh-rr',style:style\.layout,onSubmit:save\},h\('style',null,css\)/);
+});
+test('manual preview sends normalized draft and sample only; never mutates even on local validation failure',async()=>{
+  const sent=[];
+  const {face,calls,t}=setup(true,async(url,init)=>{sent.push({url,init});return {ok:true,json:async()=>({rule:1,output:'{}'})};});
+  assert.equal((await face.testDraft(valid,'/v1/messages','{}',t)).rule,1);
+  assert.equal(sent[0].url,'/api/request-repair/preview');
+  assert.equal(sent[0].init.headers['x-request-repair-preview'],'1');
+  assert.deepEqual(JSON.parse(sent[0].init.body),{rules:[{filter:'del(.temperature)',path:'/v1/messages',has:'temperature'}],path:'/v1/messages',body:'{}'});
+  assert.ok((await face.testDraft({rules:[{filter:'-n'}]},'/x','{}',t)).validation);
+  assert.equal(sent.length,1);assert.deepEqual(calls,[]);
 });

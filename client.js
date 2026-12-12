@@ -4,6 +4,12 @@ window.__ModuleLoader__.load({
     const React = require('react'), h = React.createElement;
     const id = 'dsh-plugin-request-repair', slot = 'plugins.bundle.config';
     const zh = {
+      preview:'试跑当前规则', testing:'正在试跑…', sample:'示例请求体（JSON）', samplePath:'示例请求路径',
+      privacy:'仅将手填示例和当前规则发给 DSH Host 的 jq，不保存、不请求供应商。请使用虚构数据，不要粘贴密钥或真实对话。',
+      added:'新增字段', removed:'删除字段', modified:'修改字段', unchanged:'未改变任何字段。',
+      matched:'命中规则 {n}', previewFail:'试跑不可用，请检查连接、权限或稍后重试。', large:'输入或输出超过 128 KiB。', sampleError:'请填写以 / 开头的路径，不要填写完整 URL。',
+      jq:'jq 执行失败：检查安装、表达式、耗时及输出是否恰好为一个 JSON 对象。', json:'请求体不是有效 JSON。', shape:'请提供 model 字符串和 messages 数组；responses 路径需要 input 或 previous_response_id。',
+      'no-rules':'没有规则。', missPath:'请求路径不受支持或没有匹配路径的规则。', missModel:'模型 ID 未匹配。', field:'缺少规则要求的顶层字段。',
       title:'请求修复规则', routing:'DSH Host 使用 fetch 发送模型请求前会应用以下规则。无需更改供应商 Base URL。',
       migration:'从旧版升级？如果之前把供应商 Base URL 改成了本地代理，请先恢复原地址（含原路径前缀）。',
       rules:'匹配规则', tip:'从上到下仅执行首条命中规则。同一条规则的条件需同时满足；留空表示不限。模型和路径支持末尾 *。',
@@ -14,6 +20,12 @@ window.__ModuleLoader__.load({
       badFilter:'规则 {n} 需要填写 jq 表达式，且不能以 - 开头。', badPattern:'规则 {n} 的通配符 * 只能出现在末尾。',
     };
     const en = {
+      preview:'Test current rules', testing:'Testing…', sample:'Sample request body (JSON)', samplePath:'Sample request path',
+      privacy:'Only the sample and current rules go to jq on the DSH Host. No saving or provider request. Use synthetic data, never keys or real conversations.',
+      added:'Added keys', removed:'Removed keys', modified:'Modified keys', unchanged:'No fields changed.',
+      matched:'Matched rule {n}', previewFail:'Preview unavailable. Check access and connection or retry later.', large:'Input or output exceeds 128 KiB.', sampleError:'Enter a path starting with /, not a URL.',
+      jq:'jq failed. Check installation, syntax, timeout and that the output is exactly one JSON object.', json:'Invalid JSON body.', shape:'Provide a model string and a messages array, or input or previous_response_id for responses.',
+      'no-rules':'No rules.', missPath:'Unsupported or unmatched request path.', missModel:'Model ID did not match.', field:'Missing required top-level key.',
       title:'Request repair rules', routing:'DSH Host applies these rules before sending model requests with fetch. Keep the provider Base URL unchanged.',
       migration:'Upgrading? If the provider Base URL still points to the old local proxy, restore the original URL with its path prefix.',
       rules:'Matching rules', tip:'Only the first matching rule runs. All its conditions must match. Leave a condition empty to ignore it. Models and paths support a trailing *.',
@@ -52,7 +64,41 @@ window.__ModuleLoader__.load({
       + `.dsh-rr p[role]{font:var(--dsw-font-s-14);color:var(--dsw-alias-label-primary)}.dsh-rr p[role=alert]{color:var(--dsw-alias-state-error-primary)}`
       + `.dsh-rr :is(input,textarea,button){font:var(--dsw-font-xs-13)}`
       + `@media(any-pointer:coarse){.dsh-rr :is(input,textarea){font-size:16px}}`;
-    function Page({source,mirror,saveDraft,t}) {
+    async function testDraft(draft,path,body,t) {
+      let rules;
+      try { rules = operations(draft,t)[0].value; } catch (error) { return {validation:error.message}; }
+      const response = await fetch('/api/request-repair/preview',{method:'POST',credentials:'same-origin',redirect:'error',cache:'no-store',
+        headers:{'content-type':'application/json','x-request-repair-preview':'1'},body:JSON.stringify({rules,path,body})});
+      if (!response.ok) return {error:response.status===413?'large':'previewFail'};
+      return response.json();
+    }
+    function Preview({draft,t,testDraft}) {
+      const [path,setPath] = React.useState('/v1/messages');
+      const [body,setBody] = React.useState('{"model":"demo","messages":[],"temperature":0.2}');
+      const [result,show] = React.useState(null), [busy,setBusy] = React.useState(false);
+      const key = JSON.stringify([draft.rules,path,body]);
+      const current = result?.key === key ? result : null;
+      async function run() {
+        if (busy) return;
+        setBusy(true); show(null);
+        try { show({key,...await testDraft(draft,path,body,t)}); }
+        catch { show({key,error:'previewFail'}); }
+        finally { setBusy(false); }
+      }
+      const changes = Object.entries(current?.changes ?? {}).filter(([,keys])=>keys.length);
+      const code = current?.error || current?.reason;
+      const message = ({path:'missPath',model:'missModel',sample:'sampleError',rules:'refused'})[code] ?? code;
+      return h('fieldset',{style:{...style.group,...style.layout}},h('legend',null,t('preview')),
+        h('small',null,t('privacy')),
+        h('label',null,t('samplePath'),h('input',{style:style.input,value:path,onChange:e=>setPath(e.target.value),onKeyDown:e=>{if(e.key==='Enter')e.preventDefault();}})),
+        h('label',null,t('sample'),h('textarea',{style:style.input,rows:4,value:body,onChange:e=>setBody(e.target.value),spellCheck:false})),
+        h('div',null,h('button',{type:'button',disabled:busy,onClick:run},t(busy?'testing':'preview'))),
+        current && h('div',{role:current.error || current.validation?'alert':'status'},current.rule && h('strong',null,t('matched',{n:current.rule})),
+          current.validation || (message && h('p',null,t(message))),
+          current.changes && (changes.length ? changes.map(([kind,keys])=>h('p',{key:kind,style:{overflowWrap:'anywhere'}},t(kind),': ',keys.map(k=>JSON.stringify(k)).join(', '))) : h('p',null,t('unchanged'))),
+          current.output && h('textarea',{style:style.input,rows:5,readOnly:true,'aria-label':t('matched',{n:current.rule}),value:current.output})));
+    }
+    function Page({source,mirror,saveDraft,testDraft,t}) {
       const state = React.useSyncExternalStore(source.subscribe,source.getSnapshot);
       const sync = React.useSyncExternalStore(mirror.subscribe,mirror.getSnapshot);
       const [edit,setEdit] = React.useState(null), [busy,setBusy] = React.useState(false), [notice,setNotice] = React.useState(null);
@@ -77,6 +123,7 @@ window.__ModuleLoader__.load({
             ...['model','path','has','filter'].map(key=>field(key,rule[key],v=>set('rules',draft.rules.map((r,j)=>i===j?{...r,[key]:v}:r)),{placeholder:{model:'example-*',path:'/v1/messages',has:'temperature',filter:'del(.temperature)'}[key]},key==='filter')),
             h('div',null,h('button',{type:'button',onClick:()=>set('rules',draft.rules.filter((_,j)=>j!==i))},t('remove',{n:i+1}))) ))),
           h('div',null,h('button',{type:'button',onClick:()=>set('rules',[...draft.rules,{filter:''}])},t('add')))),
+        state.writable && h(Preview,{draft,t,testDraft}),
         !state.writable && h('p',{role:'status'},t('readonly')),
         conflict && !busy && h('p',{role:'alert'},t('conflict')),
         notice && h('p',{role:notice.error?'alert':'status'},notice.error || t(notice.key)),
@@ -89,7 +136,7 @@ window.__ModuleLoader__.load({
       ctx.effect(()=>ctx.locale.register(id,{zh,en}));
       ctx.slots.inject(slot,()=>ctx.slots.register({name:slot,key:id,locale:id,inject:()=>{
         const form=ctx.configForms.get(id), shared=ctx.configForms.describe();
-        return {source:face(form),mirror:{...face(shared),ensure:()=>shared.ensure()},saveDraft:async(draft,revision,t)=>{
+        return {testDraft,source:face(form),mirror:{...face(shared),ensure:()=>shared.ensure()},saveDraft:async(draft,revision,t)=>{
           if (!(await form.mutate(operations(draft,t),revision))) throw Error(t('refused'));
         }};
       }},Page));

@@ -1,12 +1,13 @@
 import { AsyncLocalStorage } from 'node:async_hooks'
 import { createRequire } from 'node:module'
 import { wrapFetch, validateRules } from './index.js?transport=v031'
+import { installPreview } from './preview.js'
 import { makeRecorder } from './diagnostics.js'
 const require = createRequire(import.meta.url)
 const z = require(require.resolve('@deepseek-ai/schemastery', {paths: [process.env.DSH_INSTALL_DIR, import.meta.dirname].filter(Boolean)}))
 export const Config = z.object({rules: z.array(z.object({model:z.string(),path:z.string(),has:z.string(),filter:z.string().required()})).default([]).volatile()})
 
-export function apply(ctx, config) { return install(ctx,config,makeRecorder()) }
+export function apply(ctx, config) { install(ctx,config,makeRecorder()); installPreview(ctx) }
 export function install(ctx,config,record) {
   validateRules(config.rules.get())
   ctx.on('internal/config', (fiber,next) => {
