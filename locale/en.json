@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "DSH request repair",
+    "title": "Request repair",
     "description": "Apply jq rules before DSH Host sends model requests through fetch. Match by model, request path and top-level JSON field. Keep the provider URL unchanged; if you used the old local proxy, restore the provider’s original Base URL."
   }
 }

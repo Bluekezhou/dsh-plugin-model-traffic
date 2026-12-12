@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "DSH 请求修复",
+    "title": "请求修复",
     "description": "在 DSH Host 通过 fetch 发送模型请求前，按模型、请求路径和顶层 JSON 字段匹配并应用 jq 规则。无需修改供应商地址；如果旧版使用了本地代理，请恢复供应商原来的 Base URL。"
   }
 }
