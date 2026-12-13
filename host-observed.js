@@ -7,7 +7,16 @@ const require = createRequire(import.meta.url)
 const z = require(require.resolve('@deepseek-ai/schemastery', {paths: [process.env.DSH_INSTALL_DIR, import.meta.dirname].filter(Boolean)}))
 export const Config = z.object({rules: z.array(z.object({model:z.string(),path:z.string(),has:z.string(),filter:z.string().required()})).default([]).volatile()})
 
-export function apply(ctx, config) { install(ctx,config,makeRecorder()); installPreview(ctx) }
+export function apply(ctx, config) {
+  install(ctx,config,makeRecorder()); installPreview(ctx);
+  ctx.inject(['remoteAccessRoutes'], scope => {
+    try {
+      scope.remoteAccessRoutes.register([
+        {method:'POST',path:'/api/request-repair/preview',marker:'x-request-repair-preview'},
+      ]);
+    } catch { scope.logger?.warn('Remote Access route registration failed for request-repair.'); }
+  });
+}
 export function install(ctx,config,record) {
   validateRules(config.rules.get())
   ctx.on('internal/config', (fiber,next) => {
