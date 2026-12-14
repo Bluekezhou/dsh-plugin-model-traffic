@@ -4,8 +4,8 @@
   "private": true,
   "type": "module",
   "description": "Configure jq request repair rules for a model request body interceptor in the Web UI.",
-  "engines": { "dsh": "0.2.2-rc.5" },
-  "peerDependencies": { "@deepseek-ai/schemastery": "3.19.0" },
+  "engines": { "dsh": "0.3.0-rc.1" },
+  "peerDependencies": { "@deepseek-ai/schemastery": "3.20.0" },
   "exports": {
     ".": "./host-observed.js",
     "./client": "./client.js",

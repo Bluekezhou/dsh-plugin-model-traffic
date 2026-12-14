@@ -38,9 +38,9 @@ function sameOrigin(headers) {
 }
 
 export function installPreview(ctx) {
-  return ctx.inject(['webServer','connection'], scope => scope.effect(() => {
+  return ctx.inject(['webServer'], scope => scope.effect(() => {
     let running, stopped = false
-    const dispose = scope.webServer.register({kind:'exact', path:'/api/request-repair/preview', async handler(req,res) {
+    const dispose = scope.webServer.register({kind:'exact', path:'/api/request-repair/preview', auth:'required', async handler(req,res,admitted) {
       function reply(status, data = {}) {
         if (res.destroyed || res.writableEnded) return
         res.writeHead(status, {'cache-control':'no-store','content-type':'application/json; charset=utf-8','x-content-type-options':'nosniff',
@@ -48,8 +48,7 @@ export function installPreview(ctx) {
         res.end(JSON.stringify(data))
       }
       try {
-        const {peer,rejection} = scope.connection.admit(req)
-        if (rejection || peer?.principal?.kind !== 'owner') return reply(rejection === 401 ? 401 : 403)
+        if (admitted?.principal?.kind !== 'owner') return reply(403)
         if (req.method !== 'POST') return reply(405)
         if (!sameOrigin(req.headers)) return reply(403)
         if (req.headers['content-type']?.split(';')[0].trim().toLowerCase() !== 'application/json') return reply(415)
