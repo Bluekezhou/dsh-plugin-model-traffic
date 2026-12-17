@@ -15,7 +15,7 @@ export const MAX_FILE = 32 * 1024 * 1024
 // The newest `limit` records stay in memory and are appended to one rotating
 // JSON Lines file, so the page shows what happened before a restart as well.
 // Nothing here can throw into delivery.
-export function createTraffic({dir = join(homedir(),'.dsh','model-traffic'),limit = 200} = {}) {
+export function createTraffic({dir = join(homedir(),'.dsh','model-traffic'),limit = 100} = {}) {
   const records=[], path=join(dir,FILE); let seq=0
   try {
     mkdirSync(dir,{recursive:true,mode:0o700})

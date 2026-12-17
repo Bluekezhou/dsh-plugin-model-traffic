@@ -78,10 +78,10 @@ test('a Request body is mirrored from a clone and a repaired body is what the re
 })
 test('oversized bodies are cut and flagged; redaction covers secret-like header names',async()=>{
   const traffic=createTraffic({dir:mkdtempSync(join(tmpdir(),'mt-'))})
-  const big='{"model":"big","stream":false,"messages":"'+ 'x'.repeat(256*1024+10)+'"}'
-  const f=wrapFetch(()=>new Response('y'.repeat(256*1024+10),{status:500}),()=>[],undefined,createCapture(traffic,()=> 'errors'))
+  const big='{"model":"big","stream":false,"messages":"'+ 'x'.repeat(2*1024*1024+10)+'"}'
+  const f=wrapFetch(()=>new Response('y'.repeat(1024*1024+10),{status:500}),()=>[],undefined,createCapture(traffic,()=> 'errors'))
   await f(url,{...init,body:big});await finished(traffic)
-  const r=traffic.get(traffic.list()[0].id);assert.equal(r.requestBody.length,256*1024);assert.equal(r.requestTruncated,true);assert.equal(r.responseTruncated,true);assert.match(r.requestBody,/^{"model":"big","stream":false,/) /* a cut body is not JSON: no model summary */
+  const r=traffic.get(traffic.list()[0].id);assert.equal(r.requestBody.length,2*1024*1024);assert.equal(r.requestTruncated,true);assert.equal(r.responseTruncated,true);assert.match(r.requestBody,/^{"model":"big","stream":false,/) /* a cut body is not JSON: no model summary */
   assert.deepEqual(redactHeaders(new Headers({accept:'*/*','x-auth-token':'a','x-trace-id':'t'})),{accept:'*/*','x-auth-token':'[redacted]','x-trace-id':'t'})
 })
 test('aborting the caller stops the response copy',async()=>{

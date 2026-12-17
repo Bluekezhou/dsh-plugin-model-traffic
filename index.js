@@ -61,7 +61,7 @@ async function inspectRequest(request, signal) {
 // Traffic capture keeps a bounded copy of what went to the provider and what
 // came back. Secret-bearing headers never reach the record; bodies are cut at
 // CAPTURE_LIMIT characters and flagged instead of failing the request.
-export const CAPTURE_LIMIT = 256 * 1024
+export const CAPTURE_LIMIT = 2 * 1024 * 1024, RESPONSE_LIMIT = 1024 * 1024
 const SECRET_HEADER = /authorization|api-?key|token|cookie|secret|signature|credential|session|key/i
 export function redactHeaders(headers) {
   const out={}
@@ -69,8 +69,9 @@ export function redactHeaders(headers) {
   return out
 }
 export function clip(text,field='request') {
+  const max=field==='response'?RESPONSE_LIMIT:CAPTURE_LIMIT
   if(typeof text!=='string') return {[field+'Body']:null,[field+'Truncated']:false}
-  return text.length<=CAPTURE_LIMIT ? {[field+'Body']:text,[field+'Truncated']:false} : {[field+'Body']:text.slice(0,CAPTURE_LIMIT),[field+'Truncated']:true}
+  return text.length<=max ? {[field+'Body']:text,[field+'Truncated']:false} : {[field+'Body']:text.slice(0,max),[field+'Truncated']:true}
 }
 export function describe(record) {
   if(typeof record.requestBody!=='string') return
@@ -102,8 +103,8 @@ export function wrapFetch(fetchImpl,getRules,report=()=>{},capture=null) {
       if(peeked!==undefined) return peeked
       try {
         let raw=init?.body
-        if(typeof raw==='string') peeked=raw.length<=CAPTURE_LIMIT ? raw : undefined
-        else if(raw==null && request?.body && !request.bodyUsed && !request.body.locked) {raw=await inspectRequest(request,signal);peeked=raw.length<=CAPTURE_LIMIT ? raw : undefined}
+        if(typeof raw==='string') peeked=raw.slice(0,CAPTURE_LIMIT)
+        else if(raw==null && request?.body && !request.bodyUsed && !request.body.locked) {raw=await inspectRequest(request,signal);peeked=raw.slice(0,CAPTURE_LIMIT)}
         else peeked=null
       } catch {peeked=null} // the record simply goes without a body
       return peeked===null?undefined:peeked
@@ -193,7 +194,7 @@ export function watchResponse(response,signal,record) {
           const {done,value}=await reader.read()
           if(done) break
           const text=typeof value==='string'?value:decoder.decode(value,{stream:true})
-          if(size+text.length>CAPTURE_LIMIT) {parts.push(text.slice(0,Math.max(0,CAPTURE_LIMIT-size)));cut=true;cancel();break}
+          if(size+text.length>RESPONSE_LIMIT) {parts.push(text.slice(0,Math.max(0,RESPONSE_LIMIT-size)));cut=true;cancel();break}
           parts.push(text);size+=text.length
         }
       } catch { /* the caller's stream reports transport errors */ }
