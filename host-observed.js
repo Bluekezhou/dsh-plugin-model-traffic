@@ -62,7 +62,7 @@ export function install(ctx,config,record,traffic=null) {
 // marker header, which Remote Access checks before forwarding; reads do not,
 // because the Remote Access gateway forwards custom headers on POST only and
 // allows no DELETE, so clearing is a POST.
-export const MARKER = 'x-model-traffic', BASE = '/api/model-traffic', CLEAR = BASE+'/clear'
+export const MARKER = 'x-model-traffic', BASE = '/api/model-traffic', RECORDS = BASE+'/records', CLEAR = BASE+'/clear'
 function trusted(req) {
   try {
     if(req.headers[MARKER]!==undefined && req.headers[MARKER]!=='1') return false
@@ -75,7 +75,7 @@ function trusted(req) {
 }
 export function installRoutes(ctx,traffic,currentMode=()=>undefined) {
   return ctx.inject(['webServer'], scope => scope.effect(() => {
-    const dispose=scope.webServer.register({kind:'exact', path:BASE, auth:'required', async handler(req,res,admitted) {
+    const dispose=scope.webServer.register({kind:'exact', path:RECORDS, auth:'required', async handler(req,res,admitted) {
       function reply(status, data = {}) {
         if (res.destroyed || res.writableEnded) return
         res.writeHead(status, {'cache-control':'no-store','content-type':'application/json; charset=utf-8','x-content-type-options':'nosniff',...(status===405 && {allow:'GET'})})

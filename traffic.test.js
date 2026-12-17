@@ -77,7 +77,7 @@ test('aborting the caller stops the response copy',async()=>{
 test('routes: owner-only, marker-required JSON; filters, detail and clear',async()=>{
   const dir=mkdtempSync(join(tmpdir(),'mt-'));const traffic=createTraffic({dir});let handler,route,clear
   const ctx={inject(names,f){assert.deepEqual(names,['webServer']);const scope={effect:f=>f(),webServer:{register:r=>{if(r.path.endsWith('/clear'))clear=r.handler;else{route=r;handler=r.handler}return ()=>{}}}};return f(scope)}}
-  installRoutes(ctx,traffic,()=> 'errors');assert.equal(route.path,'/api/model-traffic')
+  installRoutes(ctx,traffic,()=> 'errors');assert.equal(route.path,'/api/model-traffic/records')
   const call=async(method,url='',headers={},principal='owner')=>{const req=Object.assign(Readable.from([]),{method,url,headers:{host:'dsh.local:7000',...headers}});const out={code:0,headers:{},body:''};
     out.writeHead=(code,h)=>{out.code=code;out.headers=h};out.end=b=>{out.body=b??'';out.writableEnded=true}
     await handler(req,out,{principal:{kind:principal}});return {...out,json:()=>JSON.parse(out.body)}}
