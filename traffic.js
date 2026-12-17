@@ -9,18 +9,24 @@ const FILE = 'traffic.jsonl'
 const SUMMARY = ['id','time','sessionId','call','provider','agentModel','reasoningEffort','purpose','mode','method','url','endpoint','model','stream','rule','status','error','durationMs','requestTruncated','responseTruncated']
 export const MAX_FILE = 32 * 1024 * 1024
 
-// Finished model requests, newest last. The newest `limit` records stay in
-// memory and are appended to one rotating JSON Lines file, so the page shows
-// what happened before a restart as well. Nothing here can throw into delivery.
+// Model requests, newest last. A record is added once the provider has
+// answered (status and headers known) and updated in place when its response
+// body has been read, so the page lists a request while it is still streaming.
+// The newest `limit` records stay in memory and are appended to one rotating
+// JSON Lines file, so the page shows what happened before a restart as well.
+// Nothing here can throw into delivery.
 export function createTraffic({dir = join(homedir(),'.dsh','model-traffic'),limit = 200} = {}) {
   const records=[], path=join(dir,FILE); let seq=0
   try {
     mkdirSync(dir,{recursive:true,mode:0o700})
     for(const name of [path+'.1',path]) {
       let text; try {text=readFileSync(name,'utf8')} catch {continue}
+      const byId=new Map(records.map(r=>[r.id,r]))
       for(const line of text.split('\n')) {
         if(!line) continue
-        try {const r=JSON.parse(line);if(r?.id>seq) seq=r.id;records.push(r)} catch { /* a torn last line follows a crash; drop it */ }
+        // A later line with the same id is the finished version of an earlier one.
+        try {const r=JSON.parse(line);if(!(r?.id>0)) continue;if(r.id>seq) seq=r.id;if(byId.has(r.id)) records[records.indexOf(byId.get(r.id))]=r;else records.push(r)
+        byId.set(r.id,r)} catch { /* a torn last line follows a crash; drop it */ }
       }
     }
     if(records.length>limit) records.splice(0,records.length-limit)
@@ -45,6 +51,7 @@ export function createTraffic({dir = join(homedir(),'.dsh','model-traffic'),limi
   const summary=r=>Object.fromEntries(SUMMARY.filter(k=>r[k]!==undefined).map(k=>[k,r[k]]))
   return {
     add,
+    touch(record) {if(records.includes(record)) persist(record)},
     list({sessionId,failures}={}) {
       const out=[]
       for(let i=records.length-1;i>=0;i--) {
@@ -76,8 +83,8 @@ export function createCapture(traffic,mode,context=()=>({})) {
     async response(response,signal,record) {
       // Success bodies are kept only in "all" mode; failures always keep theirs.
       record.responseHeaders=redactHeaders(response?.headers)
-      if(record.mode==='all' || (response?.status??500)>=400) await watchResponse(response,signal,record)
       traffic.add(record)
+      if(record.mode==='all' || (response?.status??500)>=400) {await watchResponse(response,signal,record);traffic.touch(record)}
     },
     async failure(record) {traffic.add(record)},
   }

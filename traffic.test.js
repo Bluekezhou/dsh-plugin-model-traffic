@@ -12,6 +12,8 @@ const url='https://provider.invalid/v1/messages?beta=1', body='{"model":"demo-x"
 const init={method:'POST',headers:{'content-type':'application/json',authorization:'Bearer PRIVATE_KEY','x-api-key':'PRIVATE_KEY'},body}
 const ok=()=>new Response(new ReadableStream({start(c){for(const part of ['data: {"delta":"PRI','VATE_TEXT"} }\n\n','data: [DONE]\n\n']) c.enqueue(new TextEncoder().encode(part));c.close()}}),{status:200,headers:{'content-type':'text/event-stream','set-cookie':'PRIVATE_COOKIE'}})
 const sleep=ms=>new Promise(done=>setTimeout(done,ms))
+// Resolves once every listed record carries its response body or its error.
+async function finished(traffic) {for(let i=0;i<200 && traffic.list().some(r=>traffic.get(r.id).responseBody===undefined && r.error===undefined);i++) await sleep(10)}
 async function settled(traffic,count) {for(let i=0;i<100 && traffic.count()<count;i++) await sleep(10)}
 
 test('off records nothing and leaves the response untouched',async()=>{
@@ -24,7 +26,7 @@ test('errors mode keeps only failures, with redacted headers and both bodies',as
   const traffic=createTraffic({dir:mkdtempSync(join(tmpdir(),'mt-'))});let status=200
   const f=wrapFetch(()=>status===200?ok():new Response('{"error":{"message":"thinking must be passed back"}}',{status:400}),()=>[],undefined,createCapture(traffic,()=> 'errors',()=>({call:7,sessionId:'s1',provider:'p'})))
   await (await f(url,init)).text();await settled(traffic,1)
-  status=400;await (await f(url,{...init,headers:{...init.headers,'content-length':String(Buffer.byteLength(body))}})).text();await settled(traffic,2)
+  status=400;await (await f(url,{...init,headers:{...init.headers,'content-length':String(Buffer.byteLength(body))}})).text();await finished(traffic)
   const list=traffic.list();assert.equal(list.length,2);assert.equal(list[0].status,400);assert.equal(list[0].model,'demo-x');assert.equal(list[0].stream,true)
   assert.equal(list[0].call,7);assert.equal(list[0].sessionId,'s1');assert.equal(list[0].provider,'p');assert.equal(list[0].mode,'errors');assert.equal(list[0].rule,undefined)
   assert.ok(!('requestBody' in list[0]),'summaries carry no body')
@@ -39,13 +41,26 @@ test('errors mode keeps only failures, with redacted headers and both bodies',as
 test('all mode keeps successful stream text; a reload restores records; clear empties them',async()=>{
   const dir=mkdtempSync(join(tmpdir(),'mt-'));const traffic=createTraffic({dir,limit:2})
   const f=wrapFetch(ok,()=>[],undefined,createCapture(traffic,()=> 'all'))
-  for(let i=0;i<3;i++) {await (await f(url,init)).text();await settled(traffic,i+1)}
+  for(let i=0;i<3;i++) {await (await f(url,init)).text();await finished(traffic)}
   assert.equal(traffic.count(),2);assert.equal(traffic.list().length,2)
   const top=traffic.get(traffic.list()[0].id);assert.equal(top.requestBody,body);assert.equal(top.responseBody,'data: {"delta":"PRIVATE_TEXT"} }\n\ndata: [DONE]\n\n');assert.equal(top.responseTruncated,false)
-  const text=readFileSync(join(dir,'traffic.jsonl'),'utf8');assert.equal(text.trim().split('\n').length,3)
+  const text=readFileSync(join(dir,'traffic.jsonl'),'utf8');assert.equal(new Set(text.trim().split('\n').map(l=>JSON.parse(l).id)).size,3)
   const restored=createTraffic({dir,limit:2});assert.equal(restored.count(),2);assert.equal(restored.list()[0].id,top.id)
   restored.clear();assert.equal(restored.count(),0);assert.deepEqual(readdirSync(dir),[])
   const again=createTraffic({dir});assert.equal(again.count(),0)
+})
+test('a request is listed as soon as the provider answers, before its stream ends',async()=>{
+  const dir=mkdtempSync(join(tmpdir(),'mt-'));const traffic=createTraffic({dir});let controller
+  const slow=()=>new Response(new ReadableStream({start(c){controller=c;c.enqueue(new TextEncoder().encode('data: first\n\n'))}}),{status:200})
+  const f=wrapFetch(slow,()=>[],undefined,createCapture(traffic,()=> 'all',()=>({call:3,sessionId:'s'})))
+  const response=await f(url,init);const reader=response.body.getReader();await reader.read()
+  await settled(traffic,1)
+  assert.equal(traffic.list()[0].call,3);assert.equal(traffic.list()[0].status,200);assert.equal(traffic.get(1).responseBody,undefined)
+  controller.enqueue(new TextEncoder().encode('data: second\n\n'));controller.close();for(;;){if((await reader.read()).done)break}
+  for(let i=0;i<200 && traffic.get(1).responseBody===undefined;i++) await sleep(10)
+  assert.equal(traffic.get(1).responseBody,'data: first\n\ndata: second\n\n');assert.equal(traffic.count(),1)
+  assert.match(readFileSync(join(dir,'traffic.jsonl'),'utf8'),/data: second/)
+  assert.equal(createTraffic({dir}).get(1).responseBody,'data: first\n\ndata: second\n\n')
 })
 test('network failures are recorded with the error and no status',async()=>{
   const traffic=createTraffic({dir:mkdtempSync(join(tmpdir(),'mt-'))})
@@ -65,7 +80,7 @@ test('oversized bodies are cut and flagged; redaction covers secret-like header 
   const traffic=createTraffic({dir:mkdtempSync(join(tmpdir(),'mt-'))})
   const big='{"model":"big","stream":false,"messages":"'+ 'x'.repeat(256*1024+10)+'"}'
   const f=wrapFetch(()=>new Response('y'.repeat(256*1024+10),{status:500}),()=>[],undefined,createCapture(traffic,()=> 'errors'))
-  await f(url,{...init,body:big});await settled(traffic,1)
+  await f(url,{...init,body:big});await finished(traffic)
   const r=traffic.get(traffic.list()[0].id);assert.equal(r.requestBody.length,256*1024);assert.equal(r.requestTruncated,true);assert.equal(r.responseTruncated,true);assert.match(r.requestBody,/^{"model":"big","stream":false,/) /* a cut body is not JSON: no model summary */
   assert.deepEqual(redactHeaders(new Headers({accept:'*/*','x-auth-token':'a','x-trace-id':'t'})),{accept:'*/*','x-auth-token':'[redacted]','x-trace-id':'t'})
 })
