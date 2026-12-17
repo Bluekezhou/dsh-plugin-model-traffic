@@ -32,7 +32,7 @@ test('apply records a request made inside a model call and serves it through the
   const traffic=createTraffic(mkdtempSync(join(tmpdir(),'mt-'))); let routes
   const ctx={on:(k,f)=>hooks[k]=f,effect:f=>{cleanup=f()},inject(n,f){f({effect:g=>g(),webServer:{register:r=>{if(!r.path.endsWith('/preview'))routes??=r;return ()=>{}}}})},logger:{warn(){}}}
   let cleanup
-  applyRef(ctx,Config({mode:'all',rules:[]}),traffic)
+  applyRef(ctx,Config({mode:'all',rules:[]}),traffic,()=>{})
   for await(const _ of hooks['llm/stream']({sessionId:'s1',provider:'p',model:'demo'},()=> (async function*(){yield await fetch('https://original.invalid/v1/messages',{method:'POST',headers:{'content-type':'application/json'},body:'{"model":"demo-wire","messages":[]}'})})()) ) {}
   await new Promise(done=>setTimeout(done,50))
   const [row]=traffic.list()
