@@ -58,20 +58,22 @@ async function inspectRequest(request, signal) {
   } finally {signal?.removeEventListener('abort',cancel);reader.releaseLock()}
 }
 
-// Traffic capture keeps a bounded copy of what went to the provider and what
-// came back. Secret-bearing headers never reach the record; bodies are cut at
-// CAPTURE_LIMIT characters and flagged instead of failing the request.
-export const CAPTURE_LIMIT = 2 * 1024 * 1024, RESPONSE_LIMIT = 1024 * 1024
+// The jq input limit does not apply to passive capture.
+export const RESPONSE_LIMIT = 1024 * 1024
 const SECRET_HEADER = /authorization|api-?key|token|cookie|secret|signature|credential|session|key/i
 export function redactHeaders(headers) {
   const out={}
   try {headers?.forEach?.((value,key)=>{out[key]=SECRET_HEADER.test(key)?'[redacted]':value})} catch {}
   return out
 }
-export function clip(text,field='request') {
-  const max=field==='response'?RESPONSE_LIMIT:CAPTURE_LIMIT
-  if(typeof text!=='string') return {[field+'Body']:null,[field+'Truncated']:false}
-  return text.length<=max ? {[field+'Body']:text,[field+'Truncated']:false} : {[field+'Body']:text.slice(0,max),[field+'Truncated']:true}
+async function captureBody(record, body, request) {
+  try {
+    if(typeof body==='string') record.requestBody=body
+    else if(body==null && request?.body) record.requestBody=await request.clone().text()
+    else if(ArrayBuffer.isView(body)||body instanceof ArrayBuffer) record.requestBody=new TextDecoder().decode(body)
+    else if(body instanceof Blob) record.requestBody=await body.text()
+    record.requestTruncated=false
+  } catch { /* An unreadable body must not affect delivery. */ }
 }
 export function describe(record) {
   if(typeof record.requestBody!=='string') return
@@ -96,19 +98,6 @@ export function wrapFetch(fetchImpl,getRules,report=()=>{},capture=null) {
     const signal=init?.signal === undefined ? request?.signal : init.signal
     const method=(init?.method ?? request?.method ?? 'GET').toUpperCase()
     const headers=new Headers(init?.headers ?? request?.headers)
-    // `peek` mirrors the caller's body for the traffic record only. It reads
-    // a clone, so the original Request stays readable for delivery.
-    let peeked
-    const peek=async()=>{
-      if(peeked!==undefined) return peeked
-      try {
-        let raw=init?.body
-        if(typeof raw==='string') peeked=raw.slice(0,CAPTURE_LIMIT)
-        else if(raw==null && request?.body && !request.bodyUsed && !request.body.locked) {raw=await inspectRequest(request,signal);peeked=raw.slice(0,CAPTURE_LIMIT)}
-        else peeked=null
-      } catch {peeked=null} // the record simply goes without a body
-      return peeked===null?undefined:peeked
-    }
     let record=null
     if(capture && method==='POST' && url && ['https:','http:'].includes(url.protocol) && endpoint!=='other') {
       try {record=capture.start({time:new Date().toISOString(),method,url:url.origin+url.pathname,endpoint,requestHeaders:redactHeaders(headers)}) ?? null} catch {record=null}
@@ -116,14 +105,13 @@ export function wrapFetch(fetchImpl,getRules,report=()=>{},capture=null) {
     const started=record?Date.now():0
     const send=async args=>{
       emit('send',{attempt:1})
+      // Clone before fetch consumes a Request. A jq replacement takes precedence.
+      const bodyReady=record && captureBody(record,args[1]?.body,request)
       let response
       try {response=await Reflect.apply(fetchImpl,this,args)}
       catch(error) {
         emit('network-error')
-        // The body on the wire is the repaired one when a rule ran.
-        const sent=args[1]?.body
-        if(record) void (typeof sent==='string'?Promise.resolve(clip(sent)):peek())
-          .then(body=>Object.assign(record,body),()=>{}).then(()=>{
+        if(record) void bodyReady.then(()=>{
             record.error=String(error?.message ?? error).slice(0,500);record.durationMs=Date.now()-started
             return capture.failure(record)
           }).catch(()=>{})
@@ -133,10 +121,7 @@ export function wrapFetch(fetchImpl,getRules,report=()=>{},capture=null) {
       emit('response',{status:Number.isInteger(status) && status>=0 && status<=599 ? status : null})
       if(record) {
         record.status=Number.isInteger(status)?status:null;record.durationMs=Date.now()-started
-        const sent=args[1]?.body
-        void (typeof sent==='string'?Promise.resolve(clip(sent)):peek())
-          .then(body=>Object.assign(record,body),()=>{})
-          .then(()=>capture.response(response,signal,record)).catch(()=>{})
+        try {void Promise.resolve(capture.response(response,signal,record,bodyReady)).catch(()=>{})} catch {}
       }
       return response
     }
@@ -198,7 +183,7 @@ export function watchResponse(response,signal,record) {
           parts.push(text);size+=text.length
         }
       } catch { /* the caller's stream reports transport errors */ }
-      finally {Object.assign(record,clip(parts.join(''),'response'));if(cut) record.responseTruncated=true;end()}
+      finally {record.responseBody=parts.join('');record.responseTruncated=cut;end()}
     })()
   })
 }

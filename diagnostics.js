@@ -5,7 +5,7 @@ import {join} from 'node:path'
 // Only the fixed diagnostic vocabulary reaches this append-only rotating log.
 // One small synchronous append per event keeps invocation order and prevents
 // concurrent fetches from racing the rotation in this host process.
-export function makeRecorder(dir = join(homedir(),'.dsh','request-repair')) {
+export function makeRecorder(dir = join(homedir(),'.dsh','model-traffic')) {
   const path = join(dir,'events.jsonl')
   return event => {
     try {

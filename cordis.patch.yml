@@ -1,6 +1,4 @@
-# The row keeps the id it had as DSH Request Repair so a profile's saved rules
-# and settings carry over to this bundle without migration.
 - insert:
-    - id: dsh-plugin-request-repair
+    - id: dsh-plugin-model-traffic
       name: dsh-plugin-model-traffic
       config: {}

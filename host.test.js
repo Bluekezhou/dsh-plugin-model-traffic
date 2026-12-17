@@ -29,14 +29,29 @@ test('apply records a request made inside a model call and serves it through the
   const mock=globalThis.fetch=async(input,init)=>{calls.push(JSON.parse(init.body));return Response.json({id:'local',type:'message',content:[]})}
   t.after(()=>{globalThis.fetch=original})
   // `apply` hands one shared store to the interceptor and to the routes.
-  const traffic=createTraffic(mkdtempSync(join(tmpdir(),'mt-'))); let routes
-  const ctx={on:(k,f)=>hooks[k]=f,effect:f=>{cleanup=f()},inject(n,f){f({effect:g=>g(),webServer:{register:r=>{if(!r.path.endsWith('/preview'))routes??=r;return ()=>{}}}})},logger:{warn(){}}}
-  let cleanup
+  const traffic=createTraffic({dir:mkdtempSync(join(tmpdir(),'mt-'))})
+  const routes=new Map(), disposers=[]
+  const ctx={on:(k,f)=>hooks[k]=f,effect:f=>{disposers.push(f())},
+    inject([name],f){if(name==='webServer') f(this)},
+    webServer:{register(r){assert.ok(!routes.has(r.path));routes.set(r.path,r);return ()=>routes.delete(r.path)}}}
+  function cleanup(){while(disposers.length)disposers.pop()();assert.equal(routes.size,0)}
+  async function read(query){
+    const path='/api/model-traffic/v2/records'
+    let result
+    await routes.get(path).handler({method:'GET',url:path+query,headers:{}},
+      {writeHead(code){assert.equal(code,200)},end(body){result=JSON.parse(body)}},{principal:{kind:'owner'}})
+    return result
+  }
+  applyRef(ctx,Config({mode:'all'}),createTraffic({dir:mkdtempSync(join(tmpdir(),'mt-'))}),()=>{})
+  assert.equal((await read('?sessionId=')).records.length,0)
+  cleanup()
   applyRef(ctx,Config({mode:'all',rules:[]}),traffic,()=>{})
   for await(const _ of hooks['llm/stream']({sessionId:'s1',provider:'p',model:'demo'},()=> (async function*(){yield await fetch('https://original.invalid/v1/messages',{method:'POST',headers:{'content-type':'application/json'},body:'{"model":"demo-wire","messages":[]}'})})()) ) {}
   await new Promise(done=>setTimeout(done,50))
-  const [row]=traffic.list()
+  const [row]=(await read('?sessionId=')).records
   assert.deepEqual([row.model,row.agentModel,row.sessionId,row.provider,row.status,row.mode],['demo-wire','demo','s1','p',200,'all'])
-  assert.equal(routes.path,'/api/model-traffic/records')
+  const {record}=await read('?id='+row.id)
+  assert.equal(JSON.parse(record.requestBody).model,row.model)
+  assert.equal(JSON.parse(record.responseBody).id,'local')
   cleanup();assert.equal(globalThis.fetch,mock)
 })

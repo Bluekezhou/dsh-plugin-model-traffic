@@ -13,7 +13,7 @@ export const Config = z.object({
 })
 
 export function apply(ctx, config, traffic=createTraffic(), record=makeRecorder()) {
-  install(ctx,config,record,traffic); installPreview(ctx); installRoutes(ctx,traffic,()=>config.mode.get())
+  install(ctx,config,record,traffic); installPreview(ctx); installRoutes(ctx,traffic,()=>config.mode.get(),record)
   // Remote Access forwards a marker only on a POST whose exact path is registered here.
   ctx.inject(['remoteAccessRoutes'], scope => {
     try {
@@ -40,7 +40,7 @@ export function install(ctx,config,record,traffic=null) {
       return Reflect.apply(span?wrapped:original,this,args)
     }
     globalThis.fetch=dispatch
-    record({phase:'activated',version:'0.4.0',rules:config.rules.get().length})
+    record({phase:'activated',version:'0.4.2',rules:config.rules.get().length})
     return ()=>{active=false; storage.disable(); if(globalThis.fetch===dispatch) globalThis.fetch=original; record({phase:'deactivated'})}
   })
   ctx.on('llm/stream', (options,next)=>{
@@ -62,7 +62,8 @@ export function install(ctx,config,record,traffic=null) {
 // marker header, which Remote Access checks before forwarding; reads do not,
 // because the Remote Access gateway forwards custom headers on POST only and
 // allows no DELETE, so clearing is a POST.
-export const MARKER = 'x-model-traffic', BASE = '/api/model-traffic', RECORDS = BASE+'/records', CLEAR = BASE+'/clear'
+// Old hosts may still own the unversioned paths until the next restart.
+export const MARKER = 'x-model-traffic-clear', BASE = '/api/model-traffic', RECORDS = BASE+'/v2/records', CLEAR = BASE+'/v2/clear'
 function trusted(req) {
   try {
     if(req.headers[MARKER]!==undefined && req.headers[MARKER]!=='1') return false
@@ -73,9 +74,10 @@ function trusted(req) {
     return ['https:','http:'].includes(url.protocol) && url.origin===req.headers.origin && new URL(`${url.protocol}//${req.headers.host}`).origin===url.origin
   } catch {return false}
 }
-export function installRoutes(ctx,traffic,currentMode=()=>undefined) {
-  return ctx.inject(['webServer'], scope => scope.effect(() => {
-    const dispose=scope.webServer.register({kind:'exact', path:RECORDS, auth:'required', async handler(req,res,admitted) {
+export function installRoutes(ctx,traffic,currentMode=()=>undefined,log=()=>{}) {
+  return ctx.inject(['webServer'], scope => {
+    let firstRead=true
+    scope.effect(()=>scope.webServer.register({kind:'exact', path:RECORDS, auth:'required', async handler(req,res,admitted) {
       function reply(status, data = {}) {
         if (res.destroyed || res.writableEnded) return
         res.writeHead(status, {'cache-control':'no-store','content-type':'application/json; charset=utf-8','x-content-type-options':'nosniff',...(status===405 && {allow:'GET'})})
@@ -92,16 +94,19 @@ export function installRoutes(ctx,traffic,currentMode=()=>undefined) {
             const record=Number.isSafeInteger(id)?traffic.get(id):null
             return record?reply(200,{record}):reply(404)
           }
-          return reply(200,{mode:currentMode(),records:traffic.list({sessionId,failures:url.searchParams.get('failures')==='1'}),sessions:traffic.sessions()})
+          const records=traffic.list({sessionId,failures:url.searchParams.get('failures')==='1'})
+          if(firstRead){firstRead=false;log({phase:'first-list',count:records.length})}
+          return reply(200,{mode:currentMode(),records,sessions:traffic.sessions()})
         }
         return reply(405)
       } catch { reply(400) }
-    }})
-    const clearRoute=scope.webServer.register({kind:'exact', path:CLEAR, auth:'required', async handler(req,res,admitted) {
+    }}))
+    scope.effect(()=>scope.webServer.register({kind:'exact', path:CLEAR, auth:'required', async handler(req,res,admitted) {
       const url=new URL(req.url ?? '/','http://invalid.invalid')
       const deny=()=>{if(!res.destroyed && !res.writableEnded){res.writeHead(req.method==='POST'?403:405,{...(req.method==='POST'?{}:{allow:'POST'}),'cache-control':'no-store'});res.end('{}')}}
       if(req.method!=='POST' || url.search || admitted?.principal?.kind!=='owner' || !trusted(req)) return deny()
       traffic.clear();if(!res.destroyed && !res.writableEnded){res.writeHead(200,{'cache-control':'no-store','content-type':'application/json'});res.end('{}')}
-    }})
-  }))
+    }}))
+    log({phase:'routes-ready',count:traffic.count()})
+  })
 }

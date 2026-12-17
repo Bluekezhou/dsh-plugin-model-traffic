@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 const artifact = readFileSync(new URL('./client.js',import.meta.url),'utf8');
-const id='dsh-plugin-model-traffic', row='dsh-plugin-request-repair';
+const id='dsh-plugin-model-traffic', row=id;
 function setup(accept=true, fetch) {
   let mount, options, dict, translations, calls=[], ended=false;
   const load = def=>{assert.equal(def.id,id);mount=def.factory(mod=>{assert.equal(mod,'react');return {};});};
@@ -37,7 +37,7 @@ test('an unknown mode never writes',async()=>{
 test('the traffic page is a root page that polls records same-origin',async()=>{
   const sent=[];
   const h=(type,props,...children)=>typeof type==='function'?type(props):{type,props,children};
-  const hooks=()=>({useState:v=>[typeof v==='function'?v():v,()=>{}],useEffect:f=>f(),useSyncExternalStore:(sub,get)=>get()});
+  const hooks=()=>({useCallback:f=>f,useState:v=>[typeof v==='function'?v():v,()=>{}],useEffect:f=>f(),useSyncExternalStore:(sub,get)=>get()});
   const slots={},form={getSnapshot:()=>({revision:7,writable:true,status:'ready'}),mutate:async()=>true};
   const ctx={effect:f=>f(),locale:{register(){return ()=>{}},bind:()=>k=>k},slots:{inject:(n,f)=>f(),register:(opts,component)=>{(slots[opts.name]??=[]).push([opts,component]);}},configForms:{get:()=>form,describe:()=>form}};
   let mount2;runInNewContext(artifact,{window:{__ModuleLoader__:{load:def=>{mount2=def.factory(name=>({...hooks(),createElement:h}))}}},URL,confirm:()=>true,
@@ -48,7 +48,7 @@ test('the traffic page is a root page that polls records same-origin',async()=>{
   const tree=slots.main[0][1](props);
   await new Promise(done=>setImmediate(done));
   assert.equal(tree.type,'main');assert.equal(tree.props.className,'dsh-mt');
-  assert.deepEqual(sent.map(([url])=>url),['/api/model-traffic/records?sessionId=']);
+  assert.deepEqual(sent.map(([url])=>url),['/api/model-traffic/v2/records?sessionId=']);
   assert.equal(sent[0][1].credentials,'same-origin');
 });
 test('config page typography follows the native settings fields through the --dsw-font-* tokens',()=>{

@@ -3,8 +3,7 @@ window.__ModuleLoader__.load({
   factory(require) {
     const React = require('react'), h = React.createElement;
     const id = 'dsh-plugin-model-traffic', slot = 'plugins.bundle.config';
-    // The Host row keeps the id it had as DSH Request Repair, so saved rules carry over.
-    const row = 'dsh-plugin-request-repair';
+    const row = id;
     const zh = {
       preview:'试跑当前规则', testing:'正在试跑…', sample:'示例请求体（JSON）', samplePath:'示例请求路径',
       privacy:'仅将手填示例和当前规则发给 DSH Host 的 jq，不保存、不请求供应商。请使用虚构数据，不要粘贴密钥或真实对话。',
@@ -13,12 +12,11 @@ window.__ModuleLoader__.load({
       jq:'jq 执行失败：检查安装、表达式、耗时及输出是否恰好为一个 JSON 对象。', json:'请求体不是有效 JSON。', shape:'请提供 model 字符串和 messages 数组；responses 路径需要 input 或 previous_response_id。',
       'no-rules':'没有规则。', missPath:'请求路径不受支持或没有匹配路径的规则。', missModel:'模型 ID 未匹配。', field:'缺少规则要求的顶层字段。',
       badMode:'请选择一种记录模式。', modeTitle:'记录模式', modeOff:'关闭', modeErrors:'仅失败', modeAll:'全部',
-      modeTip:'模型请求由 DSH Host 发出时记录：全部请求，或只记录被供应商拒绝（4xx/5xx）和网络失败的请求。记录包含请求头（密钥已遮盖）、请求体、响应头与响应体，请求体最多 2 MiB、响应体最多 1 MiB；成功响应的正文只在「全部」模式下记录。记录保存在本机 ~/.dsh/model-traffic，最多保留最近 100 条。',
+      modeTip:'模型请求由 DSH Host 发出时记录：全部请求，或只记录被供应商拒绝（4xx/5xx）和网络失败的请求。记录包含请求头（密钥已遮盖）、请求体、响应头与响应体，请求体完整记录、响应体最多 1 MiB；成功响应的正文只在「全部」模式下记录。记录保存在本机 ~/.dsh/model-traffic，最多保留最近 100 条。',
       pageTitle:'模型流量', pageSubtitle:'实时查看 DSH Host 与模型之间的请求，不属于任何会话，可按会话筛选。', allSessions:'全部会话', failures:'仅看失败', everything:'全部请求', auto:'自动刷新', refresh:'刷新', clear:'清空记录', clearConfirm:'清空全部流量记录？此操作不可撤销。', empty:'暂无记录。发出一次模型请求后会出现在这里。',
       emptyFiltered:'当前筛选下没有记录。', noSession:'（无会话）', back:'返回列表', loading:'正在读取…', failed:'读取失败，请确认插件已启用后重试。', time:'时间', request:'模型', duration:'耗时', session:'会话', status:'状态', networkError:'网络错误', repaired:'已修复', ruleShort:'规则 {n}',
-      requestHeaders:'请求头', requestBody:'请求体', responseHeaders:'响应头', responseBody:'响应体', noBody:'（无正文）', truncated:'正文超过保留上限（请求 2 MiB、响应 1 MiB），已截断。', copy:'复制', copied:'已复制', copyFailed:'复制失败', call:'调用', provider:'渠道', purpose:'用途', effort:'推理强度', agentModel:'会话模型', wireModel:'请求模型', streamFlag:'流式', detail:'请求详情', settingsTip:'jq 修复规则在「插件 → DSH 模型流量」页配置。',
+      requestHeaders:'请求头', requestBody:'请求体', responseHeaders:'响应头', responseBody:'响应体', noBody:'（无正文）', truncated:'这条记录的正文已截断。', copy:'复制', copied:'已复制', copyFailed:'复制失败', call:'调用', provider:'渠道', purpose:'用途', effort:'推理强度', agentModel:'会话模型', wireModel:'请求模型', streamFlag:'流式', detail:'请求详情', settingsTip:'jq 修复规则在「插件 → DSH 模型流量」页配置。',
       title:'请求修复规则', routing:'DSH Host 使用 fetch 发送模型请求前会应用以下规则。无需更改供应商 Base URL。',
-      migration:'从旧版升级？如果之前把供应商 Base URL 改成了本地代理，请先恢复原地址（含原路径前缀）。',
       rules:'匹配规则', tip:'从上到下仅执行首条命中规则。同一条规则的条件需同时满足；留空表示不限。模型和路径支持末尾 *。',
       rule:'规则 {n}', model:'模型 ID', path:'请求路径', has:'存在的顶层字段', filter:'jq 表达式', add:'添加规则', remove:'删除规则 {n}',
       save:'保存配置', saving:'正在保存…', saved:'配置已保存。', discard:'放弃修改，使用已保存配置', dirty:'有尚未保存的修改。',
@@ -28,10 +26,10 @@ window.__ModuleLoader__.load({
     };
     const en = {
       badMode:'Choose a recording mode.', modeTitle:'Recording mode', modeOff:'Off', modeErrors:'Failures only', modeAll:'All',
-      modeTip:'Records model requests as DSH Host sends them: every request, or only those the provider rejected (4xx/5xx) or that failed on the network. A record holds redacted request headers, the request body, response headers and body, up to 2 MiB per request and 1 MiB per response; successful response bodies are kept in "All" mode only. Records stay on this machine in ~/.dsh/model-traffic, latest 100 kept.',
+      modeTip:'Records model requests as DSH Host sends them: every request, or only those the provider rejected (4xx/5xx) or that failed on the network. A record holds redacted request headers, the request body, response headers and body, with full JSON requests and up to 1 MiB per response; successful response bodies are kept in "All" mode only. Records stay on this machine in ~/.dsh/model-traffic, latest 100 kept.',
       pageTitle:'Model traffic', pageSubtitle:'Model requests sent by the DSH Host, live. The page belongs to no session and can filter by one.', allSessions:'All sessions', failures:'Failures only', everything:'All requests', auto:'Auto refresh', refresh:'Refresh', clear:'Clear records', clearConfirm:'Clear every traffic record? This cannot be undone.', empty:'No records yet. They appear after the next model request.',
       emptyFiltered:'No records match these filters.', noSession:'(no session)', back:'Back to list', loading:'Loading…', failed:'Could not read records. Check that the plugin is enabled and retry.', time:'Time', request:'Model', duration:'Duration', session:'Session', status:'Status', networkError:'Network error', repaired:'Repaired', ruleShort:'Rule {n}',
-      requestHeaders:'Request headers', requestBody:'Request body', responseHeaders:'Response headers', responseBody:'Response body', noBody:'(no body)', truncated:'Over the retention limit (2 MiB request, 1 MiB response); truncated.', copy:'Copy', copied:'Copied', copyFailed:'Copy failed', call:'Call', provider:'Provider', purpose:'Purpose', effort:'Effort', agentModel:'Session model', wireModel:'Wire model', streamFlag:'Stream', detail:'Request detail', settingsTip:'jq repair rules live on the plugin page under Plugins.',
+      requestHeaders:'Request headers', requestBody:'Request body', responseHeaders:'Response headers', responseBody:'Response body', noBody:'(no body)', truncated:'This recorded body was truncated.', copy:'Copy', copied:'Copied', copyFailed:'Copy failed', call:'Call', provider:'Provider', purpose:'Purpose', effort:'Effort', agentModel:'Session model', wireModel:'Wire model', streamFlag:'Stream', detail:'Request detail', settingsTip:'jq repair rules live on the plugin page under Plugins.',
       preview:'Test current rules', testing:'Testing…', sample:'Sample request body (JSON)', samplePath:'Sample request path',
       privacy:'Only the sample and current rules go to jq on the DSH Host. No saving or provider request. Use synthetic data, never keys or real conversations.',
       added:'Added keys', removed:'Removed keys', modified:'Modified keys', unchanged:'No fields changed.',
@@ -39,7 +37,6 @@ window.__ModuleLoader__.load({
       jq:'jq failed. Check installation, syntax, timeout and that the output is exactly one JSON object.', json:'Invalid JSON body.', shape:'Provide a model string and a messages array, or input or previous_response_id for responses.',
       'no-rules':'No rules.', missPath:'Unsupported or unmatched request path.', missModel:'Model ID did not match.', field:'Missing required top-level key.',
       title:'Request repair rules', routing:'DSH Host applies these rules before sending model requests with fetch. Keep the provider Base URL unchanged.',
-      migration:'Upgrading? If the provider Base URL still points to the old local proxy, restore the original URL with its path prefix.',
       rules:'Matching rules', tip:'Only the first matching rule runs. All its conditions must match. Leave a condition empty to ignore it. Models and paths support a trailing *.',
       rule:'Rule {n}', model:'Model ID', path:'Request path', has:'Required top-level key', filter:'jq expression', add:'Add rule', remove:'Remove rule {n}',
       save:'Save configuration', saving:'Saving…', saved:'Configuration saved.', discard:'Discard changes and use saved configuration', dirty:'There are unsaved changes.',
@@ -130,7 +127,7 @@ window.__ModuleLoader__.load({
       const field = (key,value,onChange,attrs={},multiline=false) => h('label',{key,style:{display:'grid',gap:4,minWidth:0}},t(key),h(multiline?'textarea':'input',{style:style.input,value:value??'',onChange:e=>onChange(e.target.value),...attrs}));
       return h('form',{className:'dsh-rr',style:style.layout,onSubmit:save},h('style',null,css),h('h3',null,t('title')),
         h('fieldset',{disabled:busy || !state.writable,style:{...style.layout,minInlineSize:0,border:0,padding:0,margin:0}},
-          h('p',null,t('routing')), h('small',null,t('migration')),
+          h('p',null,t('routing')),
           h('h4',null,t('modeTitle')),h('div',{role:'radiogroup','aria-label':t('modeTitle'),style:style.row},...['off','errors','all'].map(m=>h('label',{key:m,style:{display:'inline-flex',alignItems:'center',gap:4}},h('input',{type:'radio',name:'dsh-rr-mode',value:m,checked:draft.mode===m,onChange:()=>set('mode',m)}),t('mode'+m[0].toUpperCase()+m.slice(1))))),h('small',{style:{color:'var(--dsw-alias-label-tertiary)'}},null,t('modeTip')),
           h('h4',null,t('rules')),h('small',null,t('tip')),
           ...draft.rules.map((rule,i)=>h('fieldset',{key:i,style:style.group},h('legend',null,t('rule',{n:i+1})),h('div',{style:style.layout},
@@ -147,7 +144,7 @@ window.__ModuleLoader__.load({
     }
     const face = store => ({getSnapshot:()=>store.getSnapshot(),subscribe:f=>store.subscribe(f)});
     // ---- Traffic page: a root page of its own, with an optional session filter ----
-    const BASE='/api/model-traffic';
+    const BASE='/api/model-traffic/v2', emptySessions={}, noopSubscribe=()=>()=>{};
     async function api(path,init) {
       const response=await fetch(BASE+(path||''),{credentials:'same-origin',redirect:'error',cache:'no-store',...init});
       if(!response.ok) throw Error('http '+response.status);
@@ -180,28 +177,37 @@ window.__ModuleLoader__.load({
     function TrafficPage({t,form,sessions}) {
       const [data,setData]=React.useState(null),[error,setError]=React.useState(''),[session,setSession]=React.useState(''),[failures,setFailures]=React.useState(false);
       const [auto,setAuto]=React.useState(true),[open,setOpen]=React.useState(null),[notice,setNotice]=React.useState(''),[busy,setBusy]=React.useState(false);
-      const view=React.useSyncExternalStore(sessions?.list?.subscribe??(()=>()=>{}),()=>sessions?.list?.getSnapshot?.()?.byId??{});
+      const subscribe=React.useCallback(fn=>sessions.list.subscribe(fn),[sessions]);
+      const view=React.useSyncExternalStore(sessions?.list?subscribe:noopSubscribe,()=>sessions?.list?.getSnapshot?.()?.byId??emptySessions);
       const title=id=>view[id]?.displayTitle??id;
       async function load() {
         try {
           const next=await api('/records?sessionId='+encodeURIComponent(session)+(failures?'&failures=1':''));
+          if(!Array.isArray(next?.records)) throw Error('invalid list');
           setError('');setData(prev=>prev&&same(prev,next)?prev:next);
         } catch {setError(t('failed'))}
       }
       React.useEffect(()=>{
         let pending=false
-        const tick=()=>{if(!pending&&auto&&!document.hidden){pending=true;load().finally(()=>{pending=false})}};
-        tick();const timer=setInterval(tick,2000);document.addEventListener('visibilitychange',tick);
+        const tick=()=>{if(!pending&&!document.hidden){pending=true;load().finally(()=>{pending=false})}};
+        tick();if(!auto)return;const timer=setInterval(tick,2000);document.addEventListener('visibilitychange',tick);
         return ()=>{clearInterval(timer);document.removeEventListener('visibilitychange',tick)};
       },[session,failures,auto]);
-      React.useEffect(()=>{if(typeof open!=='number')return;let alive=true;api('/record?id='+open).then(r=>{if(alive)r.record?setOpen(r.record):setOpen(null)},()=>{if(alive)setError(t('failed'))});return ()=>{alive=false}},[open]);
+      React.useEffect(()=>{
+        if(typeof open!=='number')return;
+        let alive=true;
+        api('/records?id='+open).then(r=>{if(alive)setOpen(r.record)},()=>{
+          if(alive){setOpen(null);setNotice(t('failed'))}
+        });
+        return ()=>{alive=false};
+      },[open]);
       const record=typeof open==='object'?open:null;
       async function setMode(mode) {
         setBusy(true);setNotice('');
-        try {if(!await form.mutate([{op:'set',path:['mode'],value:mode}],form.getSnapshot().revision)) setNotice(t('refused'))}
+        try {if(!await form.mutate([{op:'set',path:['mode'],value:mode}],form.getSnapshot().revision)) setNotice(t('refused'));else await load()}
         catch(e){setNotice(e.message||String(e))} finally {setBusy(false)}
       }
-      async function clear() { if(!confirm(t('clearConfirm'))) return; setBusy(true); try {await api('/clear',{method:'POST',headers:{'x-model-traffic':'1'}});load()} catch {setError(t('failed'))} finally {setBusy(false)} }
+      async function clear() { if(!confirm(t('clearConfirm'))) return; setBusy(true); try {await api('/clear',{method:'POST',headers:{'x-model-traffic-clear':'1'}});load()} catch {setError(t('failed'))} finally {setBusy(false)} }
       if(record) return h('main',{className:'dsh-mt'},h('style',null,mtCss),h('div',null,h(Detail,{record,t,back:()=>setOpen(null)})));
       const rows=data?.records??[], modes=[['off','modeOff'],['errors','modeErrors'],['all','modeAll']];
       const seg=(active,label,onClick,key)=>h('button',{key,type:'button','aria-pressed':active,disabled:busy,onClick},label);
@@ -211,13 +217,14 @@ window.__ModuleLoader__.load({
         h('p',{className:'dsh-mt-tip'},t('modeTip'),' ',t('settingsTip')),
         h('div',{className:'dsh-mt-row'},
           h('label',null,t('session'),' ',h('select',{value:session,onChange:e=>setSession(e.target.value),className:'dsh-mt-select'},
-            h('option',{value:''},t('allSessions')),...(data?.sessions??[]).map(id=>h('option',{key:id,value:id},title(id))))),
+            h('option',{value:''},t('allSessions')),...[...new Set([...(data?.sessions??[]),...(session?[session]:[])])].map(id=>h('option',{key:id,value:id},title(id))))),
           seg(failures,t('failures'),()=>setFailures(v=>!v),'failures'),seg(auto,t('auto'),()=>setAuto(v=>!v),'auto'),
           h('button',{type:'button',onClick:load},t('refresh')),h('button',{type:'button',disabled:busy||!rows.length,onClick:clear},t('clear'))),
         error&&h('p',{role:'alert',className:'dsh-mt-error'},error,' ',h('button',{type:'button',onClick:load},t('retry'))),
         notice&&h('p',{role:'alert'},notice),
-        !data&&!error&&h('p',{role:'status'},t('loading')),
-        data&&!rows.length&&h('p',null,t(session||failures?'emptyFiltered':'empty')),
+        ((!data&&!error)||typeof open==='number')&&h('p',{role:'status'},t('loading')),
+        data&&!error&&!rows.length&&h('p',null,t(session||failures?'emptyFiltered':'empty')),
+        rows.length>0&&h('small',null,t('pageTitle'),' · ',rows.length,' · #',rows[0].id),
         h('ul',{className:'dsh-mt-list'},...rows.map(r=>h('li',{key:r.id},h('button',{type:'button',className:'dsh-mt-item','aria-label':t('detail')+' #'+r.id,onClick:()=>setOpen(r.id)},
           h('span',{className:'dsh-mt-status '+(r.error||r.status==null||r.status>=400?'is-error':'is-ok')},r.error?t('networkError'):r.status),
           h('time',null,new Date(r.time).toLocaleTimeString()),

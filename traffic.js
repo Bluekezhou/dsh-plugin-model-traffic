@@ -1,7 +1,7 @@
 import {mkdirSync,statSync,renameSync,openSync,closeSync,writeSync,readFileSync,unlinkSync,constants} from 'node:fs'
 import {homedir} from 'node:os'
 import {join} from 'node:path'
-import {clip,describe,redactHeaders,watchResponse} from './index.js?transport=v031'
+import {describe,redactHeaders,watchResponse} from './index.js?transport=v031'
 
 export const MODES = ['off','errors','all']
 const FILE = 'traffic.jsonl'
@@ -15,8 +15,19 @@ export const MAX_FILE = 32 * 1024 * 1024
 // The newest `limit` records stay in memory and are appended to one rotating
 // JSON Lines file, so the page shows what happened before a restart as well.
 // Nothing here can throw into delivery.
-export function createTraffic({dir = join(homedir(),'.dsh','model-traffic'),limit = 100} = {}) {
+export function createTraffic({dir = join(homedir(),'.dsh','model-traffic'),limit = 100,bodyBudget=128*1024*1024} = {}) {
   const records=[], path=join(dir,FILE); let seq=0
+  // Budget UTF-16 storage across the history, never slice a single request.
+  function trim() {
+    let remaining=bodyBudget
+    for(let i=records.length-1;i>=0;i--) {
+      const r=records[i]
+      remaining-=2*((r.requestBody?.length??0)+(r.responseBody?.length??0))
+      if(i<records.length-1 && (remaining<0 || records.length-i>limit)) {
+        records.splice(0,i+1);break
+      }
+    }
+  }
   try {
     mkdirSync(dir,{recursive:true,mode:0o700})
     for(const name of [path+'.1',path]) {
@@ -29,7 +40,7 @@ export function createTraffic({dir = join(homedir(),'.dsh','model-traffic'),limi
         byId.set(r.id,r)} catch { /* a torn last line follows a crash; drop it */ }
       }
     }
-    if(records.length>limit) records.splice(0,records.length-limit)
+    trim()
   } catch { /* memory-only when the directory is unusable */ }
     function persist(record) {
     try {
@@ -45,13 +56,13 @@ export function createTraffic({dir = join(homedir(),'.dsh','model-traffic'),limi
     describe(record)
     record.id=++seq
     records.push(record)
-    while(records.length>limit) records.shift()
+    trim()
     persist(record)
   }
   const summary=r=>Object.fromEntries(SUMMARY.filter(k=>r[k]!==undefined).map(k=>[k,r[k]]))
   return {
     add,
-    touch(record) {if(records.includes(record)) persist(record)},
+    touch(record) {if(records.includes(record)){trim();persist(record)}},
     list({sessionId,failures}={}) {
       const out=[]
       for(let i=records.length-1;i>=0;i--) {
@@ -63,11 +74,7 @@ export function createTraffic({dir = join(homedir(),'.dsh','model-traffic'),limi
       return out
     },
     get: id => records.find(r=>r.id===id) ?? null,
-    sessions() {
-      const out=[]; const seen=new Set()
-      for(let i=records.length-1;i>=0;i--) {const r=records[i];if(r.sessionId && !seen.has(r.sessionId)) {seen.add(r.sessionId);out.push(r.sessionId)}}
-      return out
-    },
+    sessions() {return [...new Set(records.map(r=>r.sessionId).reverse().filter(Boolean))]},
     clear() {records.length=0;for(const name of [path,path+'.1']) {try {unlinkSync(name)} catch {}}},
     count: () => records.length,
   }
@@ -80,11 +87,13 @@ export const failed = r => r.error!=null || r.status===null || r.status>=400
 export function createCapture(traffic,mode,context=()=>({})) {
   return {
     start(meta) {return mode()==='off' ? null : {...meta,mode:mode(),...context()}},
-    async response(response,signal,record) {
-      // Success bodies are kept only in "all" mode; failures always keep theirs.
+    async response(response,signal,record,bodyReady) {
+      if(record.mode==='errors' && !failed(record)) return
       record.responseHeaders=redactHeaders(response?.headers)
+      const complete=watchResponse(response,signal,record)
+      await bodyReady
       traffic.add(record)
-      if(record.mode==='all' || (response?.status??500)>=400) {await watchResponse(response,signal,record);traffic.touch(record)}
+      await complete;traffic.touch(record)
     },
     async failure(record) {traffic.add(record)},
   }

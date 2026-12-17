@@ -1,6 +1,6 @@
 {
   "name": "dsh-plugin-model-traffic",
-  "version": "0.4.0",
+  "version": "0.4.2",
   "private": true,
   "type": "module",
   "description": "Record DSH Host model traffic (all requests or failures only) with request and response bodies, and repair request bodies with jq rules.",

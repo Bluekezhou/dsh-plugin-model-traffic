@@ -25,17 +25,17 @@ test('off records nothing and leaves the response untouched',async()=>{
 test('errors mode keeps only failures, with redacted headers and both bodies',async()=>{
   const traffic=createTraffic({dir:mkdtempSync(join(tmpdir(),'mt-'))});let status=200
   const f=wrapFetch(()=>status===200?ok():new Response('{"error":{"message":"thinking must be passed back"}}',{status:400}),()=>[],undefined,createCapture(traffic,()=> 'errors',()=>({call:7,sessionId:'s1',provider:'p'})))
-  await (await f(url,init)).text();await settled(traffic,1)
+  await (await f(url,init)).text();assert.equal(traffic.count(),0)
   status=400;await (await f(url,{...init,headers:{...init.headers,'content-length':String(Buffer.byteLength(body))}})).text();await finished(traffic)
-  const list=traffic.list();assert.equal(list.length,2);assert.equal(list[0].status,400);assert.equal(list[0].model,'demo-x');assert.equal(list[0].stream,true)
+  const list=traffic.list();assert.equal(list.length,1);assert.equal(list[0].status,400);assert.equal(list[0].model,'demo-x');assert.equal(list[0].stream,true)
   assert.equal(list[0].call,7);assert.equal(list[0].sessionId,'s1');assert.equal(list[0].provider,'p');assert.equal(list[0].mode,'errors');assert.equal(list[0].rule,undefined)
   assert.ok(!('requestBody' in list[0]),'summaries carry no body')
   const record=traffic.get(list[0].id)
   assert.equal(record.requestBody,body);assert.match(record.responseBody,/thinking must be passed back/)
   assert.equal(record.requestHeaders.authorization,'[redacted]');assert.equal(record.requestHeaders['x-api-key'],'[redacted]');assert.equal(record.requestHeaders['content-type'],'application/json')
-  // A success keeps headers and timing but no response body.
-  const success=traffic.get(list[1].id);assert.equal(success.status,200);assert.equal(success.responseHeaders['set-cookie'],'[redacted]');assert.equal(success.responseBody,undefined)
   assert.equal(traffic.list({failures:true}).length,1);assert.equal(traffic.list({sessionId:'other'}).length,0);assert.deepEqual(traffic.sessions(),['s1'])
+  traffic.add({mode:'errors',sessionId:'s1',status:500})
+  assert.deepEqual(traffic.sessions(),['s1'])
   assert.equal(JSON.stringify(traffic.list()).includes('PRIVATE'),false)
 })
 test('all mode keeps successful stream text; a reload restores records; clear empties them',async()=>{
@@ -76,12 +76,18 @@ test('a Request body is mirrored from a clone and a repaired body is what the re
   assert.equal(request.bodyUsed,false);assert.equal(sent[0].trim(),'{"model":"demo-x","messages":[{"role":"user","content":"PRIVATE_PROMPT"}]}')
   const [r]=traffic.list();assert.equal(r.rule,1);assert.equal(traffic.get(r.id).requestBody,sent[0])
 })
-test('oversized bodies are cut and flagged; redaction covers secret-like header names',async()=>{
-  const traffic=createTraffic({dir:mkdtempSync(join(tmpdir(),'mt-'))})
-  const big='{"model":"big","stream":false,"messages":"'+ 'x'.repeat(2*1024*1024+10)+'"}'
+test('large request bodies survive capture and reload intact; responses remain capped',async()=>{
+  const dir=mkdtempSync(join(tmpdir(),'mt-')),traffic=createTraffic({dir})
+  const big=JSON.stringify({model:'big',stream:false,messages:[{role:'user',content:'x'.repeat(3*1024*1024)+'末尾'}]})
   const f=wrapFetch(()=>new Response('y'.repeat(1024*1024+10),{status:500}),()=>[],undefined,createCapture(traffic,()=> 'errors'))
-  await f(url,{...init,body:big});await finished(traffic)
-  const r=traffic.get(traffic.list()[0].id);assert.equal(r.requestBody.length,2*1024*1024);assert.equal(r.requestTruncated,true);assert.equal(r.responseTruncated,true);assert.match(r.requestBody,/^{"model":"big","stream":false,/) /* a cut body is not JSON: no model summary */
+  await f(url,{...init,body:big});await settled(traffic,1);await finished(traffic)
+  const r=traffic.get(1);assert.ok(r.requestBody===big);assert.equal(r.requestTruncated,false);assert.equal(r.responseTruncated,true);assert.equal(r.model,'big')
+  assert.ok(createTraffic({dir}).get(1).requestBody===big)
+  const send=wrapFetch(async req=>{await req.text();return new Response('done')},()=>[],undefined,createCapture(traffic,()=> 'all'))
+  await send(new Request(url,{...init,body:big}));await settled(traffic,2);await finished(traffic)
+  assert.ok(traffic.get(2).requestBody===big);assert.equal(traffic.get(2).responseBody,'done')
+  const small=createTraffic({dir,bodyBudget:100})
+  assert.equal(small.count(),1);assert.ok(small.get(2).requestBody===big)
   assert.deepEqual(redactHeaders(new Headers({accept:'*/*','x-auth-token':'a','x-trace-id':'t'})),{accept:'*/*','x-auth-token':'[redacted]','x-trace-id':'t'})
 })
 test('aborting the caller stops the response copy',async()=>{
@@ -92,27 +98,27 @@ test('aborting the caller stops the response copy',async()=>{
 test('routes: owner-only, marker-required JSON; filters, detail and clear',async()=>{
   const dir=mkdtempSync(join(tmpdir(),'mt-'));const traffic=createTraffic({dir});let handler,route,clear
   const ctx={inject(names,f){assert.deepEqual(names,['webServer']);const scope={effect:f=>f(),webServer:{register:r=>{if(r.path.endsWith('/clear'))clear=r.handler;else{route=r;handler=r.handler}return ()=>{}}}};return f(scope)}}
-  installRoutes(ctx,traffic,()=> 'errors');assert.equal(route.path,'/api/model-traffic/records')
+  installRoutes(ctx,traffic,()=> 'errors');assert.equal(route.path,'/api/model-traffic/v2/records')
   const call=async(method,url='',headers={},principal='owner')=>{const req=Object.assign(Readable.from([]),{method,url,headers:{host:'dsh.local:7000',...headers}});const out={code:0,headers:{},body:''};
     out.writeHead=(code,h)=>{out.code=code;out.headers=h};out.end=b=>{out.body=b??'';out.writableEnded=true}
     await handler(req,out,{principal:{kind:principal}});return {...out,json:()=>JSON.parse(out.body)}}
-  const good={'x-model-traffic':'1'}
+  const good={'x-model-traffic-clear':'1'}
   assert.equal((await call('GET','',{},'peer')).code,403)
-  assert.equal((await call('GET','',{'x-model-traffic':'0'})).code,403)
+  assert.equal((await call('GET','',{'x-model-traffic-clear':'0'})).code,403)
   assert.equal((await call('GET','',{...good,'sec-fetch-site':'cross-site'})).code,403)
   assert.equal((await call('POST','',good)).code,405);assert.equal((await call('POST','',good)).headers.allow,'GET')
   // Reads need no marker: the Remote Access gateway forwards custom headers on POST only.
-  assert.equal((await call('GET','/api/model-traffic/records',{'sec-fetch-site':'same-origin'})).code,200)
+  assert.equal((await call('GET','/api/model-traffic/v2/records',{'sec-fetch-site':'same-origin'})).code,200)
   traffic.add({mode:'errors',time:new Date().toISOString(),sessionId:'a',status:400,requestBody:'{"model":"m1"}'})
   traffic.add({mode:'errors',time:new Date().toISOString(),sessionId:'b',status:200})
-  let res=await call('GET','/api/model-traffic/records',good);assert.equal(res.code,200);assert.equal(res.headers['cache-control'],'no-store')
+  let res=await call('GET','/api/model-traffic/v2/records',good);assert.equal(res.code,200);assert.equal(res.headers['cache-control'],'no-store')
   assert.equal(res.json().mode,'errors');assert.deepEqual(res.json().records.map(r=>r.status),[200,400]);assert.deepEqual(res.json().sessions,['b','a'])
-  res=await call('GET','/api/model-traffic/records?sessionId=a&failures=1',good);assert.deepEqual(res.json().records.map(r=>r.sessionId),['a'])
-  res=await call('GET','/api/model-traffic/records?id=1',good);assert.equal(res.json().record.requestBody,'{"model":"m1"}')
-  assert.equal((await call('GET','/api/model-traffic/records?id=99',good)).code,404)
-  assert.equal((await call('DELETE','/api/model-traffic/records',good)).code,405)
-  const post=async(headers,principal='owner',url='/api/model-traffic/clear')=>{const req=Object.assign(Readable.from([]),{method:'POST',url,headers:{host:'dsh.local:7000',...headers}});const out={writeHead(c){out.code=c},end(){out.writableEnded=true}};await clear(req,out,{principal:{kind:principal}});return out.code}
+  res=await call('GET','/api/model-traffic/v2/records?sessionId=a&failures=1',good);assert.deepEqual(res.json().records.map(r=>r.sessionId),['a'])
+  res=await call('GET','/api/model-traffic/v2/records?id=1',good);assert.equal(res.json().record.requestBody,'{"model":"m1"}')
+  assert.equal((await call('GET','/api/model-traffic/v2/records?id=99',good)).code,404)
+  assert.equal((await call('DELETE','/api/model-traffic/v2/records',good)).code,405)
+  const post=async(headers,principal='owner',url='/api/model-traffic/v2/clear')=>{const req=Object.assign(Readable.from([]),{method:'POST',url,headers:{host:'dsh.local:7000',...headers}});const out={writeHead(c){out.code=c},end(){out.writableEnded=true}};await clear(req,out,{principal:{kind:principal}});return out.code}
   assert.equal(await post({}),403);assert.equal(await post(good,'peer'),403);assert.equal(await post({...good,origin:'https://evil.invalid'}),403)
-  assert.equal(await post(good,'owner','/api/model-traffic/clear?all=1'),403)
+  assert.equal(await post(good,'owner','/api/model-traffic/v2/clear?all=1'),403)
   assert.equal(traffic.count(),2);assert.equal(await post(good),200);assert.equal(traffic.count(),0)
 })
