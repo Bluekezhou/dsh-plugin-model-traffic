@@ -12,8 +12,8 @@ export const Config = z.object({
   rules: z.array(z.object({model:z.string(),path:z.string(),has:z.string(),filter:z.string().required()})).default([]).volatile(),
 })
 
-export function apply(ctx, config) {
-  install(ctx,config,makeRecorder()); installPreview(ctx); installRoutes(ctx,createTraffic(),()=>config.mode.get())
+export function apply(ctx, config, traffic=createTraffic()) {
+  install(ctx,config,makeRecorder(),traffic); installPreview(ctx); installRoutes(ctx,traffic,()=>config.mode.get())
   // Remote Access forwards a marker only on a POST whose exact path is registered here.
   ctx.inject(['remoteAccessRoutes'], scope => {
     try {
