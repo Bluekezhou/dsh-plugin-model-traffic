@@ -58,8 +58,30 @@ async function inspectRequest(request, signal) {
   } finally {signal?.removeEventListener('abort',cancel);reader.releaseLock()}
 }
 
+// Traffic capture keeps a bounded copy of what went to the provider and what
+// came back. Secret-bearing headers never reach the record; bodies are cut at
+// CAPTURE_LIMIT characters and flagged instead of failing the request.
+export const CAPTURE_LIMIT = 256 * 1024
+const SECRET_HEADER = /authorization|api-?key|token|cookie|secret|signature|credential|session|key/i
+export function redactHeaders(headers) {
+  const out={}
+  try {headers?.forEach?.((value,key)=>{out[key]=SECRET_HEADER.test(key)?'[redacted]':value})} catch {}
+  return out
+}
+export function clip(text,field='request') {
+  if(typeof text!=='string') return {[field+'Body']:null,[field+'Truncated']:false}
+  return text.length<=CAPTURE_LIMIT ? {[field+'Body']:text,[field+'Truncated']:false} : {[field+'Body']:text.slice(0,CAPTURE_LIMIT),[field+'Truncated']:true}
+}
+export function describe(record) {
+  if(typeof record.requestBody!=='string') return
+  try {const data=JSON.parse(record.requestBody);if(object(data)) {record.model=typeof data.model==='string'?data.model:undefined;record.stream=data.stream===true}} catch {}
+}
+
 let sequence=0
-export function wrapFetch(fetchImpl,getRules,report=()=>{}) {
+// `capture` (optional) is {start(meta), response(response, signal, record), failure(record)}:
+// `start` returns a fresh record for a model POST, or null while recording is
+// off. The record is complete once `response` or `failure` has returned.
+export function wrapFetch(fetchImpl,getRules,report=()=>{},capture=null) {
   return async function fetchWithRepair(input,init) {
     const requestId=++sequence
     const request=input instanceof Request ? input : null
@@ -70,23 +92,61 @@ export function wrapFetch(fetchImpl,getRules,report=()=>{}) {
     function emit(phase,details) {
       try {const result=report({requestId,endpoint,hasPrefix,phase,...details}); if(result?.then) Promise.resolve(result).catch(()=>{})} catch {} // diagnostics cannot break delivery
     }
-    const send=async(args)=>{
+    const signal=init?.signal === undefined ? request?.signal : init.signal
+    const method=(init?.method ?? request?.method ?? 'GET').toUpperCase()
+    const headers=new Headers(init?.headers ?? request?.headers)
+    // `peek` mirrors the caller's body for the traffic record only. It reads
+    // a clone, so the original Request stays readable for delivery.
+    let peeked
+    const peek=async()=>{
+      if(peeked!==undefined) return peeked
+      try {
+        let raw=init?.body
+        if(typeof raw==='string') peeked=raw.length<=CAPTURE_LIMIT ? raw : undefined
+        else if(raw==null && request?.body && !request.bodyUsed && !request.body.locked) {raw=await inspectRequest(request,signal);peeked=raw.length<=CAPTURE_LIMIT ? raw : undefined}
+        else peeked=null
+      } catch {peeked=null} // the record simply goes without a body
+      return peeked===null?undefined:peeked
+    }
+    let record=null
+    if(capture && method==='POST' && url && ['https:','http:'].includes(url.protocol) && endpoint!=='other') {
+      try {record=capture.start({time:new Date().toISOString(),method,url:url.origin+url.pathname,endpoint,requestHeaders:redactHeaders(headers)}) ?? null} catch {record=null}
+    }
+    const started=record?Date.now():0
+    const send=async args=>{
       emit('send',{attempt:1})
       let response
-      try {response=await Reflect.apply(fetchImpl,this,args)} catch(error) {emit('network-error');throw error}
+      try {response=await Reflect.apply(fetchImpl,this,args)}
+      catch(error) {
+        emit('network-error')
+        // The body on the wire is the repaired one when a rule ran.
+        const sent=args[1]?.body
+        if(record) void (typeof sent==='string'?Promise.resolve(clip(sent)):peek())
+          .then(body=>Object.assign(record,body),()=>{}).then(()=>{
+            record.error=String(error?.message ?? error).slice(0,500);record.durationMs=Date.now()-started
+            return capture.failure(record)
+          }).catch(()=>{})
+        throw error
+      }
       const status=response?.status
-      emit('response',{status:Number.isInteger(status) && status>=0 && status<=599 ? status : null});return response
+      emit('response',{status:Number.isInteger(status) && status>=0 && status<=599 ? status : null})
+      if(record) {
+        record.status=Number.isInteger(status)?status:null;record.durationMs=Date.now()-started
+        const sent=args[1]?.body
+        void (typeof sent==='string'?Promise.resolve(clip(sent)):peek())
+          .then(body=>Object.assign(record,body),()=>{})
+          .then(()=>capture.response(response,signal,record)).catch(()=>{})
+      }
+      return response
     }
     const skip=(reason,details)=>{emit('skip',{reason,...details});return send(arguments)}
-    if((init?.method ?? request?.method ?? 'GET').toUpperCase()!=='POST') return skip('method')
+    if(method!=='POST') return skip('method')
     if(!url || !['https:','http:'].includes(url.protocol) || endpoint==='other') return skip('path')
     const rules=getRules(), candidates=[]
     for(let i=0;i<rules.length;i++) if(matches(rules[i].path,url.pathname)) candidates.push(i)
     if(!candidates.length) return skip(rules.length?'path':'no-rules')
-    const headers=new Headers(init?.headers ?? request?.headers)
     if(!/^application\/json\s*(?:;|$)/i.test(headers.get('content-type')??'') || ![null,'identity'].includes(headers.get('content-encoding'))) return skip('encoding')
     if(['content-digest','digest','content-md5','x-amz-content-sha256','signature','signature-input'].some(k=>headers.has(k)) || /^AWS4-/i.test(headers.get('authorization')??'')) return skip('signed')
-    const signal=init?.signal === undefined ? request?.signal : init.signal
     let stage='input', chosen
     try {
       signal?.throwIfAborted()
@@ -102,6 +162,7 @@ export function wrapFetch(fetchImpl,getRules,report=()=>{}) {
       chosen=modelMatches.find(i=>rules[i].has==null || Object.hasOwn(data,rules[i].has))
       if(chosen===undefined) return skip('field',{temperatureBefore})
       const rule=chosen+1
+      if(record) record.rule=rule
       emit('matched',{rule,temperatureBefore});stage='jq'
       const {body,temperatureAfter}=await transform(rules[chosen].filter,raw,signal);signal?.throwIfAborted()
       emit('transformed',{rule,temperatureBefore,temperatureAfter})
@@ -110,4 +171,33 @@ export function wrapFetch(fetchImpl,getRules,report=()=>{}) {
       return send([input,replacement])
     } catch(error) {emit('blocked',{reason:signal?.aborted?'aborted':stage,...(chosen===undefined?{}:{rule:chosen+1})});throw error}
   }
+}
+
+// Tee the response and drain the copy in the background: an unread tee branch
+// would stall the caller's branch. The caller keeps the original response.
+export function watchResponse(response,signal,record) {
+  return new Promise(resolve=>{
+    let copy
+    try {copy=response.clone()} catch {return resolve()}
+    record.responseHeaders=redactHeaders(copy.headers)
+    if(!copy.body) return resolve()
+    const reader=copy.body.getReader(), decoder=new TextDecoder(), parts=[]; let size=0, cut=false
+    const end=()=>{clearTimeout(timer);signal?.removeEventListener('abort',cancel);resolve()}
+    const cancel=()=>{void reader.cancel().catch(()=>{})}
+    const timer=setTimeout(cancel,120_000)
+    signal?.addEventListener('abort',cancel,{once:true})
+    if(signal?.aborted) cancel()
+    ;(async()=>{
+      try {
+        for(;;) {
+          const {done,value}=await reader.read()
+          if(done) break
+          const text=typeof value==='string'?value:decoder.decode(value,{stream:true})
+          if(size+text.length>CAPTURE_LIMIT) {parts.push(text.slice(0,Math.max(0,CAPTURE_LIMIT-size)));cut=true;cancel();break}
+          parts.push(text);size+=text.length
+        }
+      } catch { /* the caller's stream reports transport errors */ }
+      finally {Object.assign(record,clip(parts.join(''),'response'));if(cut) record.responseTruncated=true;end()}
+    })()
+  })
 }

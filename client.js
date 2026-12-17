@@ -1,8 +1,10 @@
 window.__ModuleLoader__.load({
-  id: 'dsh-plugin-request-repair',
+  id: 'dsh-plugin-model-traffic',
   factory(require) {
     const React = require('react'), h = React.createElement;
-    const id = 'dsh-plugin-request-repair', slot = 'plugins.bundle.config';
+    const id = 'dsh-plugin-model-traffic', slot = 'plugins.bundle.config';
+    // The Host row keeps the id it had as DSH Request Repair, so saved rules carry over.
+    const row = 'dsh-plugin-request-repair';
     const zh = {
       preview:'试跑当前规则', testing:'正在试跑…', sample:'示例请求体（JSON）', samplePath:'示例请求路径',
       privacy:'仅将手填示例和当前规则发给 DSH Host 的 jq，不保存、不请求供应商。请使用虚构数据，不要粘贴密钥或真实对话。',
@@ -10,6 +12,11 @@ window.__ModuleLoader__.load({
       matched:'命中规则 {n}', previewFail:'试跑不可用，请检查连接、权限或稍后重试。', large:'输入或输出超过 128 KiB。', sampleError:'请填写以 / 开头的路径，不要填写完整 URL。',
       jq:'jq 执行失败：检查安装、表达式、耗时及输出是否恰好为一个 JSON 对象。', json:'请求体不是有效 JSON。', shape:'请提供 model 字符串和 messages 数组；responses 路径需要 input 或 previous_response_id。',
       'no-rules':'没有规则。', missPath:'请求路径不受支持或没有匹配路径的规则。', missModel:'模型 ID 未匹配。', field:'缺少规则要求的顶层字段。',
+      badMode:'请选择一种记录模式。', modeTitle:'记录模式', modeOff:'关闭', modeErrors:'仅失败', modeAll:'全部',
+      modeTip:'模型请求由 DSH Host 发出时记录：全部请求，或只记录被供应商拒绝（4xx/5xx）和网络失败的请求。记录包含请求头（密钥已遮盖）、请求体、响应头与响应体，各最多 256 KiB；成功响应的正文只在「全部」模式下记录。记录保存在本机 ~/.dsh/model-traffic，最多保留最近 200 条。',
+      pageTitle:'模型流量', pageSubtitle:'实时查看 DSH Host 与模型之间的请求，不属于任何会话，可按会话筛选。', allSessions:'全部会话', failures:'仅看失败', everything:'全部请求', auto:'自动刷新', refresh:'刷新', clear:'清空记录', clearConfirm:'清空全部流量记录？此操作不可撤销。', empty:'暂无记录。发出一次模型请求后会出现在这里。',
+      emptyFiltered:'当前筛选下没有记录。', noSession:'（无会话）', back:'返回列表', loading:'正在读取…', failed:'读取失败，请确认插件已启用后重试。', time:'时间', request:'模型', duration:'耗时', session:'会话', status:'状态', networkError:'网络错误', repaired:'已修复', ruleShort:'规则 {n}',
+      requestHeaders:'请求头', requestBody:'请求体', responseHeaders:'响应头', responseBody:'响应体', noBody:'（无正文）', truncated:'内容超过 256 KiB，已截断。', copy:'复制', copied:'已复制', copyFailed:'复制失败', call:'调用', provider:'渠道', purpose:'用途', effort:'推理强度', agentModel:'会话模型', wireModel:'请求模型', streamFlag:'流式', detail:'请求详情', settingsTip:'jq 修复规则在「插件 → DSH 模型流量」页配置。',
       title:'请求修复规则', routing:'DSH Host 使用 fetch 发送模型请求前会应用以下规则。无需更改供应商 Base URL。',
       migration:'从旧版升级？如果之前把供应商 Base URL 改成了本地代理，请先恢复原地址（含原路径前缀）。',
       rules:'匹配规则', tip:'从上到下仅执行首条命中规则。同一条规则的条件需同时满足；留空表示不限。模型和路径支持末尾 *。',
@@ -20,6 +27,11 @@ window.__ModuleLoader__.load({
       badFilter:'规则 {n} 需要填写 jq 表达式，且不能以 - 开头。', badPattern:'规则 {n} 的通配符 * 只能出现在末尾。',
     };
     const en = {
+      badMode:'Choose a recording mode.', modeTitle:'Recording mode', modeOff:'Off', modeErrors:'Failures only', modeAll:'All',
+      modeTip:'Records model requests as DSH Host sends them: every request, or only those the provider rejected (4xx/5xx) or that failed on the network. A record holds redacted request headers, the request body, response headers and body, each up to 256 KiB; successful response bodies are kept in "All" mode only. Records stay on this machine in ~/.dsh/model-traffic, latest 200 kept.',
+      pageTitle:'Model traffic', pageSubtitle:'Model requests sent by the DSH Host, live. The page belongs to no session and can filter by one.', allSessions:'All sessions', failures:'Failures only', everything:'All requests', auto:'Auto refresh', refresh:'Refresh', clear:'Clear records', clearConfirm:'Clear every traffic record? This cannot be undone.', empty:'No records yet. They appear after the next model request.',
+      emptyFiltered:'No records match these filters.', noSession:'(no session)', back:'Back to list', loading:'Loading…', failed:'Could not read records. Check that the plugin is enabled and retry.', time:'Time', request:'Model', duration:'Duration', session:'Session', status:'Status', networkError:'Network error', repaired:'Repaired', ruleShort:'Rule {n}',
+      requestHeaders:'Request headers', requestBody:'Request body', responseHeaders:'Response headers', responseBody:'Response body', noBody:'(no body)', truncated:'Over 256 KiB; truncated.', copy:'Copy', copied:'Copied', copyFailed:'Copy failed', call:'Call', provider:'Provider', purpose:'Purpose', effort:'Effort', agentModel:'Session model', wireModel:'Wire model', streamFlag:'Stream', detail:'Request detail', settingsTip:'jq repair rules live on the plugin page under Plugins.',
       preview:'Test current rules', testing:'Testing…', sample:'Sample request body (JSON)', samplePath:'Sample request path',
       privacy:'Only the sample and current rules go to jq on the DSH Host. No saving or provider request. Use synthetic data, never keys or real conversations.',
       added:'Added keys', removed:'Removed keys', modified:'Modified keys', unchanged:'No fields changed.',
@@ -35,7 +47,7 @@ window.__ModuleLoader__.load({
       conflict:'Configuration changed elsewhere. Load the latest configuration before editing again.', refused:'The host refused the changes. Check the configuration or reload and retry.',
       badFilter:'Rule {n} needs a jq expression that does not start with -.', badPattern:'Rule {n} only supports a single trailing * wildcard.',
     };
-    const draftFrom = (v = {}) => ({rules:(v.rules ?? []).map(r=>({...r}))});
+    const draftFrom = (v = {}) => ({mode:['off','errors','all'].includes(v.mode)?v.mode:'errors',rules:(v.rules ?? []).map(r=>({...r}))});
     function operations(draft, t) {
       const rules = draft.rules.map((r,i) => {
         const rule = {filter:r.filter?.trim()};
@@ -47,7 +59,8 @@ window.__ModuleLoader__.load({
         }
         return rule;
       });
-      return [{op:'set',path:['rules'],value:rules}];
+      if (!['off','errors','all'].includes(draft.mode)) throw Error(t('refused'));
+      return [{op:'set',path:['mode'],value:draft.mode},{op:'set',path:['rules'],value:rules}];
     }
     const style = {
       layout:{display:'grid',gap:12,minWidth:0}, row:{display:'flex',flexWrap:'wrap',alignItems:'center',gap:8},
@@ -66,9 +79,9 @@ window.__ModuleLoader__.load({
       + `@media(any-pointer:coarse){.dsh-rr :is(input,textarea){font-size:16px}}`;
     async function testDraft(draft,path,body,t) {
       let rules;
-      try { rules = operations(draft,t)[0].value; } catch (error) { return {validation:error.message}; }
-      const response = await fetch('/api/request-repair/preview',{method:'POST',credentials:'same-origin',redirect:'error',cache:'no-store',
-        headers:{'content-type':'application/json','x-request-repair-preview':'1'},body:JSON.stringify({rules,path,body})});
+      try { rules = operations(draft,t).find(op=>op.path[0]==='rules').value; } catch (error) { return {validation:error.message}; }
+      const response = await fetch('/api/model-traffic/preview',{method:'POST',credentials:'same-origin',redirect:'error',cache:'no-store',
+        headers:{'content-type':'application/json','x-model-traffic-preview':'1'},body:JSON.stringify({rules,path,body})});
       if (!response.ok) return {error:response.status===413?'large':'previewFail'};
       return response.json();
     }
@@ -118,6 +131,7 @@ window.__ModuleLoader__.load({
       return h('form',{className:'dsh-rr',style:style.layout,onSubmit:save},h('style',null,css),h('h3',null,t('title')),
         h('fieldset',{disabled:busy || !state.writable,style:{...style.layout,minInlineSize:0,border:0,padding:0,margin:0}},
           h('p',null,t('routing')), h('small',null,t('migration')),
+          h('h4',null,t('modeTitle')),h('div',{role:'radiogroup','aria-label':t('modeTitle'),style:style.row},...['off','errors','all'].map(m=>h('label',{key:m,style:{display:'inline-flex',alignItems:'center',gap:4}},h('input',{type:'radio',name:'dsh-rr-mode',value:m,checked:draft.mode===m,onChange:()=>set('mode',m)}),t('mode'+m[0].toUpperCase()+m.slice(1))))),h('small',{style:{color:'var(--dsw-alias-label-tertiary)'}},null,t('modeTip')),
           h('h4',null,t('rules')),h('small',null,t('tip')),
           ...draft.rules.map((rule,i)=>h('fieldset',{key:i,style:style.group},h('legend',null,t('rule',{n:i+1})),h('div',{style:style.layout},
             ...['model','path','has','filter'].map(key=>field(key,rule[key],v=>set('rules',draft.rules.map((r,j)=>i===j?{...r,[key]:v}:r)),{placeholder:{model:'example-*',path:'/v1/messages',has:'temperature',filter:'del(.temperature)'}[key]},key==='filter')),
@@ -132,14 +146,109 @@ window.__ModuleLoader__.load({
           edit && h('button',{type:'button',disabled:busy,onClick:()=>{setEdit(null);setNotice(null);}},t('discard'))));
     }
     const face = store => ({getSnapshot:()=>store.getSnapshot(),subscribe:f=>store.subscribe(f)});
+    // ---- Traffic page: a root page of its own, with an optional session filter ----
+    const BASE='/api/model-traffic';
+    async function api(path,init) {
+      const response=await fetch(BASE+(path||''),{credentials:'same-origin',redirect:'error',cache:'no-store',headers:{'x-model-traffic':'1'},...init});
+      if(!response.ok) throw Error('http '+response.status);
+      return response.status===204?null:response.json();
+    }
+    const pretty=text=>{ if(typeof text!=='string'||text.length>4*1024*1024) return text; try {return JSON.stringify(JSON.parse(text),null,2)} catch {return text} };
+    const headerText=headers=>Object.entries(headers??{}).map(([k,v])=>k+': '+v).join('\n');
+    const same=(a,b)=>JSON.stringify(a)===JSON.stringify(b);
+    function Body({label,text,truncated,t}) {
+      const [note,setNote]=React.useState('');
+      async function copy() {
+        try {await navigator.clipboard.writeText(text);setNote(t('copied'))} catch {setNote(t('copyFailed'))}
+      }
+      return h('section',{className:'dsh-mt-sec'},h('div',{className:'dsh-mt-row'},h('h3',null,label),text&&h('button',{type:'button',onClick:copy},t('copy')),note&&h('small',{role:'status'},note)),
+        truncated&&h('p',{role:'status'},t('truncated')),
+        text ? h('pre',{className:'dsh-mt-pre',tabIndex:0},pretty(text)) : h('p',null,t('noBody')));
+    }
+    function Detail({record,t,back}) {
+      const facts=[['time',new Date(record.time).toLocaleString()],['status',record.error?t('networkError'):record.status],['duration',record.durationMs!=null?record.durationMs+' ms':null],
+        ['call',record.call],['provider',record.provider],['agentModel',record.agentModel],['wireModel',record.model],['effort',record.reasoningEffort],['purpose',record.purpose],
+        ['streamFlag',record.stream?'✓':null],['session',record.sessionId??t('noSession')],['url',record.method+' '+record.url],['mode',record.mode]];
+      return h('div',{className:'dsh-mt-detail'},h('div',{className:'dsh-mt-row'},h('button',{type:'button',onClick:back},'← '+t('back')),h('h2',null,t('detail'),' #',record.id)),
+        record.error&&h('p',{role:'alert',className:'dsh-mt-error'},record.error),
+        h('dl',{className:'dsh-mt-facts'},...facts.filter(([,v])=>v!=null&&v!=='').map(([k,v])=>h('div',{key:k},h('dt',null,t(k)),h('dd',null,String(v))))),
+        h(Body,{label:t('requestHeaders')+(record.rule?' · '+t('ruleShort',{n:record.rule}):''),text:headerText(record.requestHeaders),truncated:false,t}),
+        h(Body,{label:t('requestBody'),text:record.requestBody,truncated:record.requestTruncated,t}),
+        h(Body,{label:t('responseHeaders'),text:record.responseHeaders?headerText(record.responseHeaders):null,truncated:false,t}),
+        h(Body,{label:t('responseBody'),text:record.responseBody,truncated:record.responseTruncated,t}));
+    }
+    function TrafficPage({t,form,sessions}) {
+      const [data,setData]=React.useState(null),[error,setError]=React.useState(''),[session,setSession]=React.useState(''),[failures,setFailures]=React.useState(false);
+      const [auto,setAuto]=React.useState(true),[open,setOpen]=React.useState(null),[notice,setNotice]=React.useState(''),[busy,setBusy]=React.useState(false);
+      const view=React.useSyncExternalStore(sessions?.list?.subscribe??(()=>()=>{}),()=>sessions?.list?.getSnapshot?.()?.byId??{});
+      const title=id=>view[id]?.displayTitle??id;
+      async function load() {
+        try {
+          const next=await api('/records?sessionId='+encodeURIComponent(session)+(failures?'&failures=1':''));
+          setError('');setData(prev=>prev&&same(prev,next)?prev:next);
+        } catch {setError(t('failed'))}
+      }
+      React.useEffect(()=>{
+        let pending=false
+        const tick=()=>{if(!pending&&auto&&!document.hidden){pending=true;load().finally(()=>{pending=false})}};
+        tick();const timer=setInterval(tick,2000);document.addEventListener('visibilitychange',tick);
+        return ()=>{clearInterval(timer);document.removeEventListener('visibilitychange',tick)};
+      },[session,failures,auto]);
+      React.useEffect(()=>{if(typeof open!=='number')return;let alive=true;api('/record?id='+open).then(r=>{if(alive)r.record?setOpen(r.record):setOpen(null)},()=>{if(alive)setError(t('failed'))});return ()=>{alive=false}},[open]);
+      const record=typeof open==='object'?open:null;
+      async function setMode(mode) {
+        setBusy(true);setNotice('');
+        try {if(!await form.mutate([{op:'set',path:['mode'],value:mode}],form.getSnapshot().revision)) setNotice(t('refused'))}
+        catch(e){setNotice(e.message||String(e))} finally {setBusy(false)}
+      }
+      async function clear() { if(!confirm(t('clearConfirm'))) return; setBusy(true); try {await api('/records',{method:'DELETE'});load()} catch {setError(t('failed'))} finally {setBusy(false)} }
+      if(record) return h('main',{className:'dsh-mt'},h('style',null,mtCss),h('div',null,h(Detail,{record,t,back:()=>setOpen(null)})));
+      const rows=data?.records??[], modes=[['off','modeOff'],['errors','modeErrors'],['all','modeAll']];
+      const seg=(active,label,onClick,key)=>h('button',{key,type:'button','aria-pressed':active,disabled:busy,onClick},label);
+      return h('main',{className:'dsh-mt'},h('style',null,mtCss),h('div',null,
+        h('header',null,h('h1',null,t('pageTitle')),h('p',null,t('pageSubtitle'))),
+        h('div',{className:'dsh-mt-row'},h('span',null,t('modeTitle'),' '),...modes.map(([m,k])=>seg(data?.mode===m,t(k),()=>setMode(m),m)),busy&&h('small',{role:'status'},t('saving'))),
+        h('p',{className:'dsh-mt-tip'},t('modeTip'),' ',t('settingsTip')),
+        h('div',{className:'dsh-mt-row'},
+          h('label',null,t('session'),' ',h('select',{value:session,onChange:e=>setSession(e.target.value),className:'dsh-mt-select'},
+            h('option',{value:''},t('allSessions')),...(data?.sessions??[]).map(id=>h('option',{key:id,value:id},title(id))))),
+          seg(failures,t('failures'),()=>setFailures(v=>!v),'failures'),seg(auto,t('auto'),()=>setAuto(v=>!v),'auto'),
+          h('button',{type:'button',onClick:load},t('refresh')),h('button',{type:'button',disabled:busy||!rows.length,onClick:clear},t('clear'))),
+        error&&h('p',{role:'alert',className:'dsh-mt-error'},error,' ',h('button',{type:'button',onClick:load},t('retry'))),
+        notice&&h('p',{role:'alert'},notice),
+        !data&&!error&&h('p',{role:'status'},t('loading')),
+        data&&!rows.length&&h('p',null,t(session||failures?'emptyFiltered':'empty')),
+        h('ul',{className:'dsh-mt-list'},...rows.map(r=>h('li',{key:r.id},h('button',{type:'button',className:'dsh-mt-item','aria-label':t('detail')+' #'+r.id,onClick:()=>setOpen(r.id)},
+          h('span',{className:'dsh-mt-status '+(r.error||r.status==null||r.status>=400?'is-error':'is-ok')},r.error?t('networkError'):r.status),
+          h('time',null,new Date(r.time).toLocaleTimeString()),
+          h('span',{className:'dsh-mt-model'},r.model??r.agentModel??'—',' · ',r.endpoint),
+          h('span',{className:'dsh-mt-session'},r.sessionId?title(r.sessionId):t('noSession')),
+          h('span',{className:'dsh-mt-dur'},r.durationMs!=null?r.durationMs+' ms':''),r.rule&&h('span',{className:'dsh-mt-tag'},t('ruleShort',{n:r.rule}))))))));
+    }
+    const mtCss='.dsh-mt{height:100%;min-width:0;box-sizing:border-box;overflow:auto;overscroll-behavior:contain;padding:calc(20px + var(--dsh-frame-top-clearance,0px)) clamp(14px,4vw,46px) 40px;color:var(--dsw-alias-text-primary);font:inherit}'
+      +'.dsh-mt>div{max-width:1000px;margin:0 auto;display:grid;gap:14px;min-width:0}.dsh-mt h1,.dsh-mt h2,.dsh-mt h3,.dsh-mt p{margin:0}.dsh-mt h1{font-size:clamp(22px,3vw,32px)}.dsh-mt h2,.dsh-mt h3{font-size:1.05em}'
+      +'.dsh-mt header p,.dsh-mt .dsh-mt-tip,.dsh-mt small{font-size:13px;color:var(--dsw-alias-label-tertiary)}.dsh-mt .dsh-mt-row{display:flex;align-items:center;flex-wrap:wrap;gap:8px}'
+      +'.dsh-mt :is(button,select){font:inherit;font-size:13px;color:inherit;background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l3);border-radius:6px;padding:4px 10px;cursor:pointer}'
+      +'.dsh-mt button:disabled{opacity:.55;cursor:default}.dsh-mt button[aria-pressed=true]{border-color:var(--dsw-alias-brand-primary);font-weight:600}.dsh-mt :is(button,select):focus-visible,.dsh-mt-item:focus-visible{outline:2px solid var(--dsw-alias-brand-primary);outline-offset:1px}'
+      +'.dsh-mt .dsh-mt-error{color:var(--dsw-alias-state-error-primary);overflowWrap:anywhere}.dsh-mt ul{list-style:none;margin:0;padding:0;display:grid;gap:6px}'
+      +'.dsh-mt-item{width:100%;display:flex;align-items:center;gap:10px;text-align:left;padding:8px 10px}.dsh-mt-item>*{min-width:0}.dsh-mt-model{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}'
+      +'.dsh-mt-session{max-width:28%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12px;color:var(--dsw-alias-label-tertiary)}.dsh-mt-dur,.dsh-mt time,.dsh-mt-tag{font-size:12px;color:var(--dsw-alias-label-tertiary)}'
+      +'.dsh-mt-status{flex:none;min-width:56px;text-align:center;border-radius:999px;padding:1px 8px;font-size:12px;font-variant-numeric:tabular-nums}.dsh-mt-status.is-error{color:var(--dsw-alias-state-error-primary);border:1px solid currentColor}'
+      +'.dsh-mt-status.is-ok{color:var(--dsw-alias-state-success-primary,var(--dsw-alias-label-secondary));border:1px solid currentColor}'
+      +'.dsh-mt-sec{border:1px solid var(--dsw-alias-border-l3);border-radius:10px;padding:12px;display:grid;gap:8px;min-width:0}.dsh-mt-pre{margin:0;max-height:420px;overflow:auto;font-size:12px;line-height:1.5;white-space:pre-wrap;overflowWrap:anywhere;background:var(--dsw-alias-bg-base);border:1px solid var(--dsw-alias-border-l3);border-radius:6px;padding:8px}'
+      +'.dsh-mt-facts{margin:0;display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:8px 14px}.dsh-mt-facts div{min-width:0}.dsh-mt dt{font-size:12px;color:var(--dsw-alias-label-tertiary)}.dsh-mt dd{margin:0;font-size:13px;overflowWrap:anywhere}';
+    function PanellistIcon({size=18}){return h('svg',{width:size,height:size,viewBox:'0 0 24 24',fill:'none',stroke:'currentColor',strokeWidth:1.7,strokeLinecap:'round',strokeLinejoin:'round','aria-hidden':true},h('path',{d:'M3 12h4l2.5-6 4 12 2.5-6H21'}),h('circle',{cx:21,cy:12,r:1.4,fill:'currentColor',stroke:'none'}));}
     return {inject:['slots','locale','configForms'],apply(ctx) {
       ctx.effect(()=>ctx.locale.register(id,{zh,en}));
+      const t=ctx.locale.bind(id);
       ctx.slots.inject(slot,()=>ctx.slots.register({name:slot,key:id,locale:id,inject:()=>{
-        const form=ctx.configForms.get(id), shared=ctx.configForms.describe();
+        const form=ctx.configForms.get(row), shared=ctx.configForms.describe();
         return {testDraft,source:face(form),mirror:{...face(shared),ensure:()=>shared.ensure()},saveDraft:async(draft,revision,t)=>{
           if (!(await form.mutate(operations(draft,t),revision))) throw Error(t('refused'));
         }};
       }},Page));
+      ctx.slots.inject('main',()=>ctx.slots.register({name:'main',key:id,locale:id,inject:()=>({t,form:ctx.configForms.get(row),sessions:ctx.get?.('sessions')})},TrafficPage));
+      ctx.slots.inject('sidebar.panellist',()=>ctx.slots.register({name:'sidebar.panellist',id,order:43,locale:id,label:()=>t('pageTitle')},PanellistIcon));
     }};
   },
 });

@@ -1,6 +1,6 @@
 {
   "meta": {
-    "title": "Request repair",
-    "description": "Apply jq rules before DSH Host sends model requests through fetch. Match by model, request path and top-level JSON field. Keep the provider URL unchanged; if you used the old local proxy, restore the provider’s original Base URL."
+    "title": "Model traffic",
+    "description": "Records the model requests the DSH Host sends, live: switch between every request and failures only. Each record keeps redacted request headers, the request body, response headers and body (up to 256 KiB each). The Model traffic page in the sidebar belongs to no session and can filter by one. It also keeps the request repair rules that match by model, path and top-level field and rewrite the JSON body with jq before sending."
   }
 }

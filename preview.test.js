@@ -28,7 +28,7 @@ test('preview route checks owner, origin, headers and streaming limit; replies a
   const close=installPreview(ctx)
   assert.equal(route.auth,'required')
   async function run({role='owner',headers={},method='POST',body=JSON.stringify(sample),admitted={principal:{kind:role}}}={}) {
-    const req=Object.assign(Readable.from([Buffer.from(body)]),{method,role,headers:{host:'dsh.local:7000',origin:'http://dsh.local:7000','content-type':'application/json','x-request-repair-preview':'1',...headers}})
+    const req=Object.assign(Readable.from([Buffer.from(body)]),{method,role,headers:{host:'dsh.local:7000',origin:'http://dsh.local:7000','content-type':'application/json','x-model-traffic-preview':'1',...headers}})
     const res=Object.assign(new EventEmitter(),{writeHead(status,h){this.status=status;assert.equal(h['cache-control'],'no-store')},end(text){this.data=JSON.parse(text)}})
     await route.handler(req,res,admitted)
     return res
@@ -38,7 +38,7 @@ test('preview route checks owner, origin, headers and streaming limit; replies a
   assert.equal((await run({admitted:{principal:{kind:'guest'}}})).status,403)
   assert.equal((await run({admitted:null})).status,403)
   for (const [options,status] of [[{role:'guest'},403],[{method:'GET'},405],[{headers:{origin:'http://foreign.invalid'}},403],
-    [{headers:{'x-request-repair-preview':''}},403],[{headers:{'content-type':'text/plain'}},415],[{body:'{'},400],[{body:'a'.repeat(131073)},413]]) {
+    [{headers:{'x-model-traffic-preview':''}},403],[{headers:{'content-type':'text/plain'}},415],[{body:'{'},400],[{body:'a'.repeat(131073)},413]]) {
     const response=await run(options);assert.equal(response.status,status);assert.deepEqual(response.data,{})
   }
   close();assert.ok(disposed)

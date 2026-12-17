@@ -33,14 +33,14 @@ function sameOrigin(headers) {
     const url = new URL(headers.origin)
     return ['https:','http:'].includes(url.protocol) && url.origin === headers.origin &&
       new URL(`${url.protocol}//${headers.host}`).origin === url.origin &&
-      [undefined,'same-origin'].includes(headers['sec-fetch-site']) && headers['x-request-repair-preview'] === '1'
+      [undefined,'same-origin'].includes(headers['sec-fetch-site']) && headers['x-model-traffic-preview'] === '1'
   } catch { return false }
 }
 
 export function installPreview(ctx) {
   return ctx.inject(['webServer'], scope => scope.effect(() => {
     let running, stopped = false
-    const dispose = scope.webServer.register({kind:'exact', path:'/api/request-repair/preview', auth:'required', async handler(req,res,admitted) {
+    const dispose = scope.webServer.register({kind:'exact', path:'/api/model-traffic/preview', auth:'required', async handler(req,res,admitted) {
       function reply(status, data = {}) {
         if (res.destroyed || res.writableEnded) return
         res.writeHead(status, {'cache-control':'no-store','content-type':'application/json; charset=utf-8','x-content-type-options':'nosniff',

@@ -3,47 +3,88 @@ import { createRequire } from 'node:module'
 import { wrapFetch, validateRules } from './index.js?transport=v031'
 import { installPreview } from './preview.js'
 import { makeRecorder } from './diagnostics.js'
+import { MODES, createCapture, createTraffic } from './traffic.js'
 const require = createRequire(import.meta.url)
 const z = require(require.resolve('@deepseek-ai/schemastery', {paths: [process.env.DSH_INSTALL_DIR, import.meta.dirname].filter(Boolean)}))
-export const Config = z.object({rules: z.array(z.object({model:z.string(),path:z.string(),has:z.string(),filter:z.string().required()})).default([]).volatile()})
+export const Config = z.object({
+  // off: no record. errors: requests the provider rejected or that never reached it. all: every model request.
+  mode:z.union(MODES.map(v=>z.const(v))).default('errors').volatile(),
+  rules: z.array(z.object({model:z.string(),path:z.string(),has:z.string(),filter:z.string().required()})).default([]).volatile(),
+})
 
 export function apply(ctx, config) {
-  install(ctx,config,makeRecorder()); installPreview(ctx);
-  ctx.inject(['remoteAccessRoutes'], scope => {
-    try {
-      scope.remoteAccessRoutes.register([
-        {method:'POST',path:'/api/request-repair/preview',marker:'x-request-repair-preview'},
-      ]);
-    } catch { scope.logger?.warn('Remote Access route registration failed for request-repair.'); }
-  });
+  install(ctx,config,makeRecorder()); installPreview(ctx); installRoutes(ctx,createTraffic(),()=>config.mode.get())
 }
-export function install(ctx,config,record) {
+export function install(ctx,config,record,traffic=null) {
   validateRules(config.rules.get())
   ctx.on('internal/config', (fiber,next) => {
     const raw=next(); if (fiber===ctx.fiber) validateRules(Config(raw).rules.get()); return raw
   })
   const storage=new AsyncLocalStorage(); let serial=0
+  const capture=createCapture(traffic,()=>MODES.includes(config.mode.get())?config.mode.get():'off',()=>storage.getStore() ?? {})
   ctx.effect(()=>{
     const original=globalThis.fetch
-    const wrapped=wrapFetch(original,()=>config.rules.get(),event=>record({stream:storage.getStore()?.id,...event}))
+    const wrapped=wrapFetch(original,()=>config.rules.get(),event=>record({stream:storage.getStore()?.call,...event}),traffic?capture:null)
     let active=true
     function dispatch(...args) {
       const span=active && storage.getStore(); if(span) span.fetches++
       return Reflect.apply(span?wrapped:original,this,args)
     }
     globalThis.fetch=dispatch
-    record({phase:'activated',version:'0.3.1',rules:config.rules.get().length})
+    record({phase:'activated',version:'0.4.0',rules:config.rules.get().length})
     return ()=>{active=false; storage.disable(); if(globalThis.fetch===dispatch) globalThis.fetch=original; record({phase:'deactivated'})}
   })
-  ctx.on('llm/stream', (_options,next)=>{
-    const span={id:++serial,fetches:0}; let ended=false
+  ctx.on('llm/stream', (options,next)=>{
+    // `call` ties the requests of one model call together; the other fields name who made it.
+    const span={call:++serial,fetches:0,sessionId:options?.sessionId,provider:options?.provider,agentModel:options?.model,
+      ...(options?.reasoningEffort?{reasoningEffort:options.reasoningEffort}:{}),...(options?.purpose?{purpose:options.purpose}:{})}; let ended=false
     const run=fn=>storage.run(span,fn)
-    const end=()=>{if(!ended){ended=true;record({stream:span.id,phase:'stream-end',fetches:span.fetches})}}
-    record({stream:span.id,phase:'stream-start',rules:config.rules.get().length})
+    const end=()=>{if(!ended){ended=true;record({stream:span.call,phase:'stream-end',fetches:span.fetches})}}
+    record({stream:span.call,phase:'stream-start',rules:config.rules.get().length})
     let source; try {source=run(next)} catch(e){end();throw e}
     return {[Symbol.asyncIterator](){const it=run(()=>source[Symbol.asyncIterator]()); const out={}
       for(const key of ['next','return','throw']) if(it[key]) out[key]=async(...args)=>{
         try {const v=await run(()=>it[key](...args)); if(v.done)end();return v} catch(e){end();throw e}
       };return out}}
   })
+}
+
+// Owner-only, same-origin JSON for the traffic page. Every method carries the
+// plugin's marker header, which Remote Access checks before forwarding.
+export const MARKER = 'x-model-traffic', BASE = '/api/model-traffic'
+function trusted(req) {
+  try {
+    if(req.headers[MARKER]!=='1' || !(req.headers['sec-fetch-site']===undefined || req.headers['sec-fetch-site']==='same-origin')) return false
+    if(req.headers.origin===undefined) return true
+    const url=new URL(req.headers.origin)
+    return ['https:','http:'].includes(url.protocol) && url.origin===req.headers.origin && new URL(`${url.protocol}//${req.headers.host}`).origin===url.origin
+  } catch {return false}
+}
+export function installRoutes(ctx,traffic,currentMode=()=>undefined) {
+  return ctx.inject(['webServer'], scope => scope.effect(() => {
+    const dispose=scope.webServer.register({kind:'exact', path:BASE, auth:'required', async handler(req,res,admitted) {
+      function reply(status, data = {}) {
+        if (res.destroyed || res.writableEnded) return
+        res.writeHead(status, {'cache-control':'no-store','content-type':'application/json; charset=utf-8','x-content-type-options':'nosniff',...(status===405 && {allow:'GET, DELETE'})})
+        res.end(status===204?'':JSON.stringify(data))
+      }
+      try {
+        if (admitted?.principal?.kind !== 'owner') return reply(403)
+        if (!trusted(req)) return reply(403)
+        const url=new URL(req.url ?? '/','http://invalid.invalid')
+        if (req.method === 'GET') {
+          const sessionId=url.searchParams.get('sessionId') || undefined
+          if (url.searchParams.has('id')) {
+            const id=Number(url.searchParams.get('id'))
+            const record=Number.isSafeInteger(id)?traffic.get(id):null
+            return record?reply(200,{record}):reply(404)
+          }
+          return reply(200,{mode:currentMode(),records:traffic.list({sessionId,failures:url.searchParams.get('failures')==='1'}),sessions:traffic.sessions()})
+        }
+        if (req.method === 'DELETE') {traffic.clear();return reply(204)}
+        return reply(405)
+      } catch { reply(400) }
+    }})
+    return dispose
+  }))
 }

@@ -1,9 +1,9 @@
 {
-  "name": "dsh-plugin-request-repair",
-  "version": "0.3.2",
+  "name": "dsh-plugin-model-traffic",
+  "version": "0.4.0",
   "private": true,
   "type": "module",
-  "description": "Configure jq request repair rules for a model request body interceptor in the Web UI.",
+  "description": "Record DSH Host model traffic (all requests or failures only) with request and response bodies, and repair request bodies with jq rules.",
   "engines": { "dsh": "0.3.0-rc.1" },
   "peerDependencies": { "@deepseek-ai/schemastery": "3.20.0" },
   "exports": {
@@ -12,6 +12,7 @@
     "./locale/*.json": "./locale/*.json",
     "./icon": "./icon.svg"
   },
-  "files": ["host-observed.js", "diagnostics.js", "preview.js", "host-stream.js", "host.js", "index.js", "client.js", "cordis.patch.yml", "locale/*.json", "icon.svg", "README.md"],
+  "files": ["host-observed.js", "diagnostics.js", "preview.js", "traffic.js", "host-stream.js", "host.js", "index.js", "client.js", "cordis.patch.yml", "locale/*.json", "icon.svg", "README.md"],
+  "scripts": {"test": "node --test *.test.js"},
   "dsh": { "bundle": { "patch": "./cordis.patch.yml" }, "client": { "platform": "web", "immediately": true, "inject": ["@deepseek-ai/dsh-client-ui-plugin-manager", "@deepseek-ai/dsh-client-ui-settings"] } }
 }
