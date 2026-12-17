@@ -14,6 +14,15 @@ export const Config = z.object({
 
 export function apply(ctx, config) {
   install(ctx,config,makeRecorder()); installPreview(ctx); installRoutes(ctx,createTraffic(),()=>config.mode.get())
+  // Remote Access forwards a marker only on a POST whose exact path is registered here.
+  ctx.inject(['remoteAccessRoutes'], scope => {
+    try {
+      scope.remoteAccessRoutes.register([
+        {method:'POST',path:BASE+'/preview',marker:'x-model-traffic-preview'},
+        {method:'POST',path:CLEAR,marker:MARKER},
+      ]);
+    } catch { scope.logger?.warn('Remote Access route registration failed for model-traffic.'); }
+  })
 }
 export function install(ctx,config,record,traffic=null) {
   validateRules(config.rules.get())
@@ -49,12 +58,16 @@ export function install(ctx,config,record,traffic=null) {
   })
 }
 
-// Owner-only, same-origin JSON for the traffic page. Every method carries the
-// plugin's marker header, which Remote Access checks before forwarding.
-export const MARKER = 'x-model-traffic', BASE = '/api/model-traffic'
+// Owner-only, same-origin JSON for the traffic page. Writes carry the plugin's
+// marker header, which Remote Access checks before forwarding; reads do not,
+// because the Remote Access gateway forwards custom headers on POST only and
+// allows no DELETE, so clearing is a POST.
+export const MARKER = 'x-model-traffic', BASE = '/api/model-traffic', CLEAR = BASE+'/clear'
 function trusted(req) {
   try {
-    if(req.headers[MARKER]!=='1' || !(req.headers['sec-fetch-site']===undefined || req.headers['sec-fetch-site']==='same-origin')) return false
+    if(req.headers[MARKER]!==undefined && req.headers[MARKER]!=='1') return false
+    if(req.method!=='GET' && req.headers[MARKER]!=='1') return false
+    if(!(req.headers['sec-fetch-site']===undefined || req.headers['sec-fetch-site']==='same-origin')) return false
     if(req.headers.origin===undefined) return true
     const url=new URL(req.headers.origin)
     return ['https:','http:'].includes(url.protocol) && url.origin===req.headers.origin && new URL(`${url.protocol}//${req.headers.host}`).origin===url.origin
@@ -65,7 +78,7 @@ export function installRoutes(ctx,traffic,currentMode=()=>undefined) {
     const dispose=scope.webServer.register({kind:'exact', path:BASE, auth:'required', async handler(req,res,admitted) {
       function reply(status, data = {}) {
         if (res.destroyed || res.writableEnded) return
-        res.writeHead(status, {'cache-control':'no-store','content-type':'application/json; charset=utf-8','x-content-type-options':'nosniff',...(status===405 && {allow:'GET, DELETE'})})
+        res.writeHead(status, {'cache-control':'no-store','content-type':'application/json; charset=utf-8','x-content-type-options':'nosniff',...(status===405 && {allow:'GET'})})
         res.end(status===204?'':JSON.stringify(data))
       }
       try {
@@ -81,10 +94,14 @@ export function installRoutes(ctx,traffic,currentMode=()=>undefined) {
           }
           return reply(200,{mode:currentMode(),records:traffic.list({sessionId,failures:url.searchParams.get('failures')==='1'}),sessions:traffic.sessions()})
         }
-        if (req.method === 'DELETE') {traffic.clear();return reply(204)}
         return reply(405)
       } catch { reply(400) }
     }})
-    return dispose
+    const clearRoute=scope.webServer.register({kind:'exact', path:CLEAR, auth:'required', async handler(req,res,admitted) {
+      const url=new URL(req.url ?? '/','http://invalid.invalid')
+      const deny=()=>{if(!res.destroyed && !res.writableEnded){res.writeHead(req.method==='POST'?403:405,{...(req.method==='POST'?{}:{allow:'POST'}),'cache-control':'no-store'});res.end('{}')}}
+      if(req.method!=='POST' || url.search || admitted?.principal?.kind!=='owner' || !trusted(req)) return deny()
+      traffic.clear();if(!res.destroyed && !res.writableEnded){res.writeHead(200,{'cache-control':'no-store','content-type':'application/json'});res.end('{}')}
+    }})
   }))
 }

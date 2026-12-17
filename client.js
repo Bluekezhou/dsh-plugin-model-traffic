@@ -149,9 +149,9 @@ window.__ModuleLoader__.load({
     // ---- Traffic page: a root page of its own, with an optional session filter ----
     const BASE='/api/model-traffic';
     async function api(path,init) {
-      const response=await fetch(BASE+(path||''),{credentials:'same-origin',redirect:'error',cache:'no-store',headers:{'x-model-traffic':'1'},...init});
+      const response=await fetch(BASE+(path||''),{credentials:'same-origin',redirect:'error',cache:'no-store',...init});
       if(!response.ok) throw Error('http '+response.status);
-      return response.status===204?null:response.json();
+      return response.status===200?response.json():null;
     }
     const pretty=text=>{ if(typeof text!=='string'||text.length>4*1024*1024) return text; try {return JSON.stringify(JSON.parse(text),null,2)} catch {return text} };
     const headerText=headers=>Object.entries(headers??{}).map(([k,v])=>k+': '+v).join('\n');
@@ -201,7 +201,7 @@ window.__ModuleLoader__.load({
         try {if(!await form.mutate([{op:'set',path:['mode'],value:mode}],form.getSnapshot().revision)) setNotice(t('refused'))}
         catch(e){setNotice(e.message||String(e))} finally {setBusy(false)}
       }
-      async function clear() { if(!confirm(t('clearConfirm'))) return; setBusy(true); try {await api('/records',{method:'DELETE'});load()} catch {setError(t('failed'))} finally {setBusy(false)} }
+      async function clear() { if(!confirm(t('clearConfirm'))) return; setBusy(true); try {await api('/clear',{method:'POST',headers:{'x-model-traffic':'1'}});load()} catch {setError(t('failed'))} finally {setBusy(false)} }
       if(record) return h('main',{className:'dsh-mt'},h('style',null,mtCss),h('div',null,h(Detail,{record,t,back:()=>setOpen(null)})));
       const rows=data?.records??[], modes=[['off','modeOff'],['errors','modeErrors'],['all','modeAll']];
       const seg=(active,label,onClick,key)=>h('button',{key,type:'button','aria-pressed':active,disabled:busy,onClick},label);

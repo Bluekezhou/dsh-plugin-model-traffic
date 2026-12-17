@@ -34,7 +34,7 @@ test('removing the last rule never writes legacy proxy fields; the mode is saved
 test('an unknown mode never writes',async()=>{
   const {face,calls,t}=setup();await assert.rejects(()=>face.saveDraft({mode:'everything',rules:[]},8,t),/主机未接受/);assert.equal(calls.length,0);
 });
-test('the traffic page is a root page that polls records with the marker',async()=>{
+test('the traffic page is a root page that polls records same-origin',async()=>{
   const sent=[];
   const h=(type,props,...children)=>typeof type==='function'?type(props):{type,props,children};
   const hooks=()=>({useState:v=>[typeof v==='function'?v():v,()=>{}],useEffect:f=>f(),useSyncExternalStore:(sub,get)=>get()});
@@ -49,7 +49,7 @@ test('the traffic page is a root page that polls records with the marker',async(
   await new Promise(done=>setImmediate(done));
   assert.equal(tree.type,'main');assert.equal(tree.props.className,'dsh-mt');
   assert.deepEqual(sent.map(([url])=>url),['/api/model-traffic/records?sessionId=']);
-  assert.equal(sent[0][1].headers['x-model-traffic'],'1');assert.equal(sent[0][1].credentials,'same-origin');
+  assert.equal(sent[0][1].credentials,'same-origin');
 });
 test('config page typography follows the native settings fields through the --dsw-font-* tokens',()=>{
   assert.match(artifact,/\.dsh-rr\{font:var\(--dsw-font-s-14\)/);
