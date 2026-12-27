@@ -7,6 +7,46 @@ import {tmpdir} from 'node:os'
 import {join} from 'node:path'
 import {createRequire} from 'node:module'
 const require=createRequire(import.meta.url)
+test('off without rules uses original fetch untouched; same stream can enable repair and capture independently', async t=>{
+  const original=globalThis.fetch, hooks={}, events=[], sent=[], captured=[]
+  const direct=Promise.resolve(Response.json({}))
+  const receiver={}
+  globalThis.fetch=function(input,init){sent.push([this,input,init]);return direct}
+  let mode='off',rules=[]
+  const config={mode:{get:()=>mode},rules:{get:()=>rules}}
+  t.after(()=>{globalThis.fetch=original})
+  const saved=Promise.withResolvers()
+  install({on:(k,f)=>hooks[k]=f,effect:run=>t.after(run())},config,e=>events.push(e),{
+    add:r=>captured.push(r),touch:()=>saved.resolve()
+  })
+  const url='https://test.invalid/v1/messages'
+  const init={method:'POST',headers:{'content-type':'application/json'},body:'{"model":"test","messages":[],"temperature":1}'}
+  const stream=fn=>hooks['llm/stream']({sessionId:'s'},fn)
+  const untouched={get headers(){throw Error('must not inspect headers')}}
+  for await(const _ of stream(async function*(){
+    assert.equal(fetch.call(receiver,url,untouched),direct)
+    yield 1
+  })){}
+  assert.deepEqual(events.map(e=>e.phase),['activated'])
+  assert.equal(sent[0][0],receiver); assert.equal(sent[0][2],untouched)
+  for await(const _ of stream(async function*(){
+    assert.equal(fetch(url,init),direct)
+    rules=[{filter:'del(.temperature)'}]
+    await fetch(url,init)
+    assert.equal(JSON.parse(sent.at(-1)[2].body).temperature,undefined)
+    assert.equal(captured.length,0)
+    rules=[];mode='all'
+    await fetch(url,init)
+    await saved.promise
+    assert.equal(captured.length,1)
+    assert.equal(captured[0].sessionId,'s')
+    assert.equal(captured[0].requestBody,init.body)
+    mode='off';assert.equal(fetch(url,init),direct)
+    yield 1
+  })){}
+  assert.equal(events.filter(e=>e.phase==='stream-start').length,1)
+  assert.equal(events.at(-1).fetches,2)
+})
 test('LLM stream only: preserve exact SDK destination, auth, and unrelated traffic; restore fetch', async t=>{
   const original=globalThis.fetch, calls=[]
   globalThis.fetch=async(input,init)=>{calls.push({url:String(input),headers:new Headers(init.headers),body:JSON.parse(init.body)}); return Response.json({id:'local',type:'message',content:[]})}

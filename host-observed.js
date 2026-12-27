@@ -31,25 +31,37 @@ export function install(ctx,config,record,traffic=null) {
   })
   const storage=new AsyncLocalStorage(); let serial=0
   const capture=createCapture(traffic,()=>MODES.includes(config.mode.get())?config.mode.get():'off',()=>storage.getStore() ?? {})
+  // Keep the stream context for live configuration changes, but only start a
+  // diagnostic span when there is actual capture or repair work to do.
+  function observe(span) {
+    if(config.mode.get()==='off' && !config.rules.get().length) return false
+    if(!span.call) {
+      span.call=++serial
+      record({stream:span.call,phase:'stream-start',rules:config.rules.get().length})
+    }
+    return true
+  }
   ctx.effect(()=>{
     const original=globalThis.fetch
     const wrapped=wrapFetch(original,()=>config.rules.get(),event=>record({stream:storage.getStore()?.call,...event}),traffic?capture:null)
     let active=true
-    function dispatch(...args) {
-      const span=active && storage.getStore(); if(span) span.fetches++
-      return Reflect.apply(span?wrapped:original,this,args)
+    function dispatch() {
+      const span=active && storage.getStore()
+      if(!span || !observe(span)) return Reflect.apply(original,this,arguments)
+      span.fetches++
+      return Reflect.apply(wrapped,this,arguments)
     }
     globalThis.fetch=dispatch
-    record({phase:'activated',version:'0.4.3',rules:config.rules.get().length})
+    record({phase:'activated',version:'0.4.4',rules:config.rules.get().length})
     return ()=>{active=false; storage.disable(); if(globalThis.fetch===dispatch) globalThis.fetch=original; record({phase:'deactivated'})}
   })
   ctx.on('llm/stream', (options,next)=>{
     // `call` ties the requests of one model call together; the other fields name who made it.
-    const span={call:++serial,fetches:0,sessionId:options?.sessionId,provider:options?.provider,agentModel:options?.model,
+    const span={fetches:0,sessionId:options?.sessionId,provider:options?.provider,agentModel:options?.model,
       ...(options?.reasoningEffort?{reasoningEffort:options.reasoningEffort}:{}),...(options?.purpose?{purpose:options.purpose}:{})}; let ended=false
     const run=fn=>storage.run(span,fn)
-    const end=()=>{if(!ended){ended=true;record({stream:span.call,phase:'stream-end',fetches:span.fetches})}}
-    record({stream:span.call,phase:'stream-start',rules:config.rules.get().length})
+    const end=()=>{if(!ended && span.call){ended=true;record({stream:span.call,phase:'stream-end',fetches:span.fetches})}}
+    observe(span)
     let source; try {source=run(next)} catch(e){end();throw e}
     return {[Symbol.asyncIterator](){const it=run(()=>source[Symbol.asyncIterator]()); const out={}
       for(const key of ['next','return','throw']) if(it[key]) out[key]=async(...args)=>{
