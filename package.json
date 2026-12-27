@@ -1,11 +1,11 @@
 {
   "name": "dsh-plugin-model-traffic",
-  "version": "0.4.2",
+  "version": "0.4.3",
   "private": true,
   "type": "module",
   "description": "Record DSH Host model traffic (all requests or failures only) with request and response bodies, and repair request bodies with jq rules.",
-  "engines": { "dsh": "0.3.0-rc.1" },
-  "peerDependencies": { "@deepseek-ai/schemastery": "3.20.0" },
+  "engines": { "dsh": "0.4.0-rc.1" },
+  "peerDependencies": { "@deepseek-ai/schemastery": "3.21.0" },
   "exports": {
     ".": "./host-observed.js",
     "./client": "./client.js",

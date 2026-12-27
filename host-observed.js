@@ -40,7 +40,7 @@ export function install(ctx,config,record,traffic=null) {
       return Reflect.apply(span?wrapped:original,this,args)
     }
     globalThis.fetch=dispatch
-    record({phase:'activated',version:'0.4.2',rules:config.rules.get().length})
+    record({phase:'activated',version:'0.4.3',rules:config.rules.get().length})
     return ()=>{active=false; storage.disable(); if(globalThis.fetch===dispatch) globalThis.fetch=original; record({phase:'deactivated'})}
   })
   ctx.on('llm/stream', (options,next)=>{
